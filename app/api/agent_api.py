@@ -1,12 +1,9 @@
 from fastapi import APIRouter
-
-
+import uvicorn
 router = APIRouter(
     prefix="/agent",
     tags=["Agent"]
 )
-
-
 
 
 @router.post("/chat", response_model=str)
