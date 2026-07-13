@@ -1,14 +1,18 @@
 from langgraph.config import get_stream_writer
 from app.llm.tongyi_llm import get_llm
+from tools.mcp_tool import get_monitor_mcp
 from tools.weather import *
 
 
 llm=get_llm()
+import asyncio
 
+mcp_tool = asyncio.run(get_monitor_mcp())
 
 tools=[
     get_temperature,get_humidity
 ]
+tools.extend(mcp_tool)
 
 
 llm_with_tools=llm.bind_tools(tools)
