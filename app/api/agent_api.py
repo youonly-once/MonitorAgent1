@@ -11,8 +11,6 @@ from starlette.responses import StreamingResponse
 from app.agent.event_agent.graph import create_event_graph
 from langchain_core.messages import HumanMessage
 
-from utils.image_tool import display_graph
-
 router = APIRouter(
     prefix="/agent",
     tags=["Agent"]
@@ -43,17 +41,6 @@ async def resume(approved:bool,user_id:str = '1'):
     result = graph.astream_events(Command(resume={"approved": approved}), config)
     return await agent_stream_output(result)
 
-
-@router.get("/health")
-def health():
-    """
-    健康检查
-    """
-    return {"status": "ok"}
-
-@router.get("/.well-known/appspecific/com.chrome.devtools.json")
-def chrome_devtools():
-    return {}
 
 async def agent_invoke(user_id,message):
     config={
