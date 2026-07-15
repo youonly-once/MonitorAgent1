@@ -19,8 +19,7 @@ tools.extend(mcp_tool_async)
 llm_with_tools=llm.bind_tools(tools)
 
 
-
-def llm_node(state):
+async def llm_node(state):
 
     writer=get_stream_writer()
 
@@ -28,15 +27,21 @@ def llm_node(state):
         "进入LLM节点"
     )
 
+    from langchain_core.messages import AIMessage
 
-    response=llm_with_tools.invoke(
-        state["messages"]
-    )
+    content = ""
+    tool_calls = []
 
+    async for chunk in llm_with_tools.astream(state["messages"]):
+        if chunk.content:
+            content += chunk.content
 
-    return {
-        "messages":[response]
-    }
+        if chunk.tool_calls:
+            tool_calls = chunk.tool_calls
+
+        yield {
+            "messages": [AIMessage(content=content, tool_calls=tool_calls)]
+        }
 
 
 
