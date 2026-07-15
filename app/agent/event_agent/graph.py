@@ -56,7 +56,9 @@ def create_event_graph():
         confirm_router,
         {
             "tool":"tool",
+            "llm":"llm",
             END:END
+
         }
     )
 

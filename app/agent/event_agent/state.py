@@ -10,9 +10,9 @@ class EventState(TypedDict):
         list[AnyMessage],
         add_messages
     ]
-
+    tool_calls: list  # 批准的工具
+    total_tool_calls: list  # 所有工具
+    approved: bool
+    approval_status: str  # "all" / "partial" / "none" / "no_tools"
     # 等待用户确认的工具
     pending_tool:str | None
-
-    # 用户确认结果
-    approved:bool | None

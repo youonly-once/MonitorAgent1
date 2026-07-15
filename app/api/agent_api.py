@@ -2,6 +2,7 @@ import asyncio
 import threading
 from typing import TypedDict
 
+import json
 from fastapi import APIRouter
 import uvicorn
 from langgraph.types import Command
@@ -9,6 +10,8 @@ from starlette.responses import StreamingResponse
 
 from app.agent.event_agent.graph import create_event_graph
 from langchain_core.messages import HumanMessage
+
+from utils.image_tool import display_graph
 
 router = APIRouter(
     prefix="/agent",
@@ -27,16 +30,57 @@ async def chat(msg:str):
 
 @router.get("/chat-stream")
 async def chat_stream(msg: str):
-    async def event_generator():
-        async for chunk in await agent_stream("1", HumanMessage(content=msg)):
-            if "__interrupt__" in chunk:
-                for i in range(10):
-                    yield f"测试流:{i}"
-                    await asyncio.sleep(1)
+   return await agent_stream_messages("1",msg)
 
+
+@router.get("/resume", response_model=str)
+async def resume(approved:bool,user_id:str = '1'):
+    config={
+        "configurable":{
+            "thread_id":user_id
+        }
+    }
+    result = graph.astream_events(Command(resume={"approved": approved}), config)
+    return await agent_stream_output(result)
+
+
+@router.get("/health")
+def health():
+    """
+    健康检查
+    """
+    return {"status": "ok"}
+
+@router.get("/.well-known/appspecific/com.chrome.devtools.json")
+def chrome_devtools():
+    return {}
+
+async def agent_invoke(user_id,message):
+    config={
+        "configurable":{
+            "thread_id":user_id
+        }
+    }
+
+
+    return await graph.ainvoke(
+        {
+          "messages":[message]
+        },
+        config=config
+    )
+async def agent_stream(user_id,msg:str):
+    config={
+        "configurable":{
+            "thread_id":user_id
+        }
+    }
+
+    async def event_generator():
+        async for chunk in await graph.astream(HumanMessage(content=msg), config=config):
+            if "__interrupt__" in chunk:
                 yield f"data: {str((chunk['__interrupt__'][-1]).value['tool'])}\n\n"
                 return
-
             for node_name, node_output in chunk.items():
                 if "messages" in node_output:
                     msg_obj = node_output["messages"][-1]
@@ -63,62 +107,50 @@ async def chat_stream(msg: str):
     )
 
 
-@router.get("/resume", response_model=str)
-async def resume(approved:bool,user_id:str = '1'):
+async def agent_stream_messages(user_id: str, msg: str):
+    config = {"configurable": {"thread_id": user_id}}
+    return await agent_stream_output(graph.astream_events(
+                    {"messages": [HumanMessage(content=msg)]},
+                    config=config,
+                    version="v2"
+            ))
+
+
+
+async def agent_stream_output(stream):
     config={
         "configurable":{
-            "thread_id":user_id
+            "thread_id":"1"
         }
     }
-    result = await graph.ainvoke(Command(resume={"approved": approved}), config)
-    if "__interrupt__" in result:
+    async def event_generator():
+        try:
+            # 使用 astream_events 可以捕获所有事件
+            async for event in stream:
+                # 处理消息流
+                if event["event"] == "on_chat_model_stream":
+                    chunk = event["data"]["chunk"]
+                    if chunk.content:
+                        yield chunk.content
 
-        return result["__interrupt__"][-1].value
+            # 第二步：流结束后检查是否有中断
+            state = await graph.aget_state(config)
+            if state and hasattr(state, 'interrupts') and state.interrupts:
+                interrupt_data = state.interrupts[-1].value
+                yield  interrupt_data['content']
+                return
+            yield "data: [DONE]\n\n"
 
+        except Exception as e:
+            yield str(e)
+            yield "data: [DONE]\n\n"
 
-    return  result["messages"][-1].content
-
-@router.get("/health")
-def health():
-    """
-    健康检查
-    """
-    return {"status": "ok"}
-
-@router.get("/.well-known/appspecific/com.chrome.devtools.json")
-def chrome_devtools():
-    return {}
-
-async def agent_invoke(user_id,message):
-
-
-    config={
-        "configurable":{
-            "thread_id":user_id
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
         }
-    }
-
-
-    return await graph.ainvoke(
-        {
-          "messages":[message]
-        },
-        config=config
-    )
-
-async def agent_stream(user_id,message):
-
-
-    config={
-        "configurable":{
-            "thread_id":user_id
-        }
-    }
-
-
-    return graph.astream(
-        {
-          "messages":[message]
-        },
-        config=config
     )
