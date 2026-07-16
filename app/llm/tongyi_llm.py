@@ -16,3 +16,6 @@ def get_llm():
         api_key=settings.dashscope_api_key,
         streaming=True
     )
+def get_llm_with_tools(tools:list):
+    llm  = get_llm()
+    return llm.bind_tools(tools)

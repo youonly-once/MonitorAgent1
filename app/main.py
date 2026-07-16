@@ -1,10 +1,12 @@
-import uvicorn
 from contextlib import asynccontextmanager
+
+import uvicorn
 from fastapi import FastAPI
 
-from app.config.container import container
-from app.config.settings import settings
 from app.api.agent_api import router as agent_router
+from app.config.settings import settings
+
+from core.container.db_container import container
 
 
 @asynccontextmanager
@@ -24,6 +26,7 @@ def create_app() -> FastAPI:
 
     app.include_router(agent_router)
     return app
+
 
 
 if __name__ == "__main__":

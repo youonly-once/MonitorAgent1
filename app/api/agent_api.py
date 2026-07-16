@@ -26,9 +26,7 @@ async def chat(msg:str):
 
 @router.get("/chat-stream")
 async def chat_stream(msg: str):
-    for k in sys.modules:
-        if "container" in k:
-            print(k)
+    print(threading.current_thread())
     return await agent_stream_messages("1",msg)
 
 

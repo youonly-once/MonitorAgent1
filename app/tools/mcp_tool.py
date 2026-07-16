@@ -4,41 +4,6 @@ from langchain_core.tools import StructuredTool
 from langchain_mcp_adapters.client import MultiServerMCPClient
 
 
-async def get_monitor_mcp()->list:
-    mcp_client = MultiServerMCPClient(
-        {
-            "weather": {
-
-                "url": "http://127.0.0.1:8095/mcp/weather",
-                "transport": "streamable_http",
-                "headers": {
-                    "sx-jwt": "eyJhbGciOiJIUzI1NiJ9.eyJpYXQiOjE3ODQxOTI0ODEsInN1YiI6IntcImlzdXVlZEF0XCI6MTc4NDE5MjQ4MTQ4OSxcIm5pY2tOYW1lXCI6XCLoiJLmlrDog5xcIixcInVzZXJOYW1lXCI6XCJzaHV4aW5zaGVuZ1wiLFwidXNlcklkXCI6XCIxOTIyODQyOTI1MzQwMDI0ODMyXCIsXCJvcmdJZFwiOlwiMVwiLFwiX194X19cIjpcInJOU0N0OGZ0ZUlFU3BSdVoyRExHL1E9PVwifSIsImV4cCI6MTc4NDIxODQwMX0.5cShjaMGPXfwYEZSjT9FrRkEmop0k6IkTh1jWg48vag"
-                }
-            }
-        })
-    tools = await mcp_client.get_tools()
-    sync_tools = [
-        async_to_sync_tool(tool)
-        for tool in tools
-    ]
-
-    return sync_tools
-
-#测试异步类型工具
-async def get_test_async_mcp()->list:
-    mcp_client = MultiServerMCPClient(
-        {
-            "weather": {
-
-                "url": "http://127.0.0.1:8095/mcp/test",
-                "transport": "streamable_http",
-                "headers": {
-                    "sx-jwt": "eyJhbGciOiJIUzI1NiJ9.eyJpYXQiOjE3ODQxOTI0ODEsInN1YiI6IntcImlzdXVlZEF0XCI6MTc4NDE5MjQ4MTQ4OSxcIm5pY2tOYW1lXCI6XCLoiJLmlrDog5xcIixcInVzZXJOYW1lXCI6XCJzaHV4aW5zaGVuZ1wiLFwidXNlcklkXCI6XCIxOTIyODQyOTI1MzQwMDI0ODMyXCIsXCJvcmdJZFwiOlwiMVwiLFwiX194X19cIjpcInJOU0N0OGZ0ZUlFU3BSdVoyRExHL1E9PVwifSIsImV4cCI6MTc4NDIxODQwMX0.5cShjaMGPXfwYEZSjT9FrRkEmop0k6IkTh1jWg48vag"
-                }
-            }
-        })
-    tools = await mcp_client.get_tools()
-    return tools
 def async_to_sync_tool(async_tool):
 
     def sync_func(**kwargs):
@@ -49,10 +14,23 @@ def async_to_sync_tool(async_tool):
     return StructuredTool.from_function(
         func=sync_func,
         name=async_tool.name,
-        description=async_tool.description
+        description=async_tool.description,
+        args_schema=async_tool.args_schema
     )
 
+class MCPToolManager:
 
+    def __init__(self, client: MultiServerMCPClient):
+        self.client = client
+        self._tools_cache = None
+
+    def get_tools(self):
+        if self._tools_cache is None:
+            self._tools_cache = asyncio.run( self.client.get_tools())
+        return self._tools_cache
+
+    def refresh_tools(self):
+        self._tools_cache =  asyncio.run(self.client.get_tools())
 
 
 

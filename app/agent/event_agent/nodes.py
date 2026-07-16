@@ -1,28 +1,17 @@
-from langgraph.config import get_stream_writer
-from app.llm.tongyi_llm import get_llm
-from app.tools.mcp_tool import get_monitor_mcp, get_test_async_mcp
-from app.tools.weather import *
-from langchain_core.messages import AIMessage, BaseMessage
-from langgraph.types import interrupt
 from langchain_core.messages import message_chunk_to_message
-llm=get_llm()
-import asyncio
+from langgraph.config import get_stream_writer
+from langgraph.types import interrupt
 
-mcp_tool = asyncio.run(get_monitor_mcp())
-mcp_tool_async = asyncio.run(get_test_async_mcp())
-
-tools=[
-    get_temperature,get_humidity
-]
-tools.extend(mcp_tool)
-tools.extend(mcp_tool_async)
-
-llm_with_tools=llm.bind_tools(tools)
+from app.llm.tongyi_llm import get_llm_with_tools
+from core.container.mcp_container import McpContainer
 
 
 async def llm_node(state):
     writer=get_stream_writer()
     writer("进入LLM节点" )
+
+    tools = McpContainer.tool_manager().get_tools()
+    llm_with_tools = get_llm_with_tools(tools)
 
     # 使用 AIMessageChunk 累积（它支持加法操作）
     accumulated = None

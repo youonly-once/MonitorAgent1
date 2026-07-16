@@ -1,0 +1,34 @@
+# 大模型
+dashscope_api_key: sk-98220bde55ee41b091cbe5ee20db520c
+
+
+# MCP 服务
+mcp_servers:
+
+  weather:
+    url: http://127.0.0.1:8095/mcp/weather
+    transport: streamable_http
+    headers:
+      sx-jwt: "eyJhbGciOiJIUzI1NiJ9.eyJpYXQiOjE3ODQxOTI0ODEsInN1YiI6IntcImlzdXVlZEF0XCI6MTc4NDIxODQ4MTQ4OSxcIm5pY2tOYW1lXCI6XCLoiJLmlrDog5xcIixcInVzZXJOYW1lXCI6XCJzaHV4aW5zaGVuZ1wiLFwidXNlcklkXCI6XCIxOTIyODQyOTI1MzQwMDI0ODMyXCIsXCJvcmdJZFwiOlwiMVwiLFwiX194X19cIjpcInJOU0N0OGZ0ZUlFU3BSdVoyRExHL1E9PVwifSIsImV4cCI6MTc4NDIxODQwMX0.5cShjaMGPXfwYEZSjT9FrRkEmop0k6IkTh1jWg48vag"
+
+
+  test:
+    url: http://127.0.0.1:8095/mcp/test
+    transport: streamable_http
+    headers:
+      sx-jwt: "eyJhbGciOiJIUzI1NiJ9.eyJpYXQiOjE3ODQxOTI0ODEsInN1YiI6IntcImlzdXVlZEF0XCI6MTc4NDIxODQ4MTQ4OSxcIm5pY2tOYW1lXCI6XCLoiJLmlrDog5xcIixcInVzZXJOYW1lXCI6XCJzaHV4aW5zaGVuZ1wiLFwidXNlcklkXCI6XCIxOTIyODQyOTI1MzQwMDI0ODMyXCIsXCJvcmdJZFwiOlwiMVwiLFwiX194X19cIjpcInJOU0N0OGZ0ZUlFU3BSdVoyRExHL1E9PVwifSIsImV4cCI6MTc4NDIxODQwMX0.5cShjaMGPXfwYEZSjT9FrRkEmop0k6IkTh1jWg48vag"
+
+
+# LangGraph checkpoint
+CHECKPOINTER_TYPE: memory
+
+SQLITE_PATH: ./data/dev.db
+
+
+# API
+API_HOST: 127.0.0.1
+API_PORT: 8000
+
+
+# 日志
+LOG_LEVEL: DEBUG

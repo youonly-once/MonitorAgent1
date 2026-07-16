@@ -1,14 +1,13 @@
 import asyncio
 import os
-import traceback
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import InMemorySaver
 
-from app.config.settings import settings
+from config.settings import settings
 
 
-class Container:
+class DbContainer:
     def __init__(self):
         self.settings = settings
         self.checkpointer_instances = {}
@@ -112,4 +111,4 @@ class Container:
         return self.checkpointer_instances[cp_type]
 
 
-container = Container()
+container = DbContainer()

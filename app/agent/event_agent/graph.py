@@ -1,8 +1,8 @@
-from langgraph.constants import START, END
+from langgraph.constants import START
 from langgraph.graph import StateGraph
 from langgraph.prebuilt import ToolNode
 
-from app.config.container import container
+from core.container.db_container import container
 from .nodes import *
 from .router import *
 from .state import EventState
@@ -10,7 +10,7 @@ from .state import EventState
 
 def create_event_graph():
     builder = StateGraph(EventState)
-
+    tools = McpContainer.tool_manager().get_tools()
     builder.add_node("llm", llm_node)
     builder.add_node("confirm", confirm_node)
     builder.add_node("tool", ToolNode(tools))
