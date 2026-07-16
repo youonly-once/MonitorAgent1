@@ -12,7 +12,7 @@ async def get_monitor_mcp()->list:
                 "url": "http://127.0.0.1:8095/mcp/weather",
                 "transport": "streamable_http",
                 "headers": {
-                    "sx-jwt": "eyJhbGciOiJIUzI1NiJ9.eyJpYXQiOjE3ODM5NTE3MDYsInN1YiI6IntcImlzdXVlZEF0XCI6MTc4Mzk1MTcwNjY3NCxcIm5pY2tOYW1lXCI6XCLoiJLmlrDog5xcIixcInVzZXJOYW1lXCI6XCJzaHV4aW5zaGVuZ1wiLFwidXNlcklkXCI6XCIxOTIyODQyOTI1MzQwMDI0ODMyXCIsXCJvcmdJZFwiOlwiMVwiLFwiX194X19cIjpcInJOU0N0OGZ0ZUlFU3BSdVoyRExHL1E9PVwifSIsImV4cCI6MTc4Mzk3NzYyNn0.dwOShoTrKh5eQXDVKeFGzt8W6chn7Rohozd8X3ej3Ek"
+                    "sx-jwt": "eyJhbGciOiJIUzI1NiJ9.eyJpYXQiOjE3ODQxOTI0ODEsInN1YiI6IntcImlzdXVlZEF0XCI6MTc4NDE5MjQ4MTQ4OSxcIm5pY2tOYW1lXCI6XCLoiJLmlrDog5xcIixcInVzZXJOYW1lXCI6XCJzaHV4aW5zaGVuZ1wiLFwidXNlcklkXCI6XCIxOTIyODQyOTI1MzQwMDI0ODMyXCIsXCJvcmdJZFwiOlwiMVwiLFwiX194X19cIjpcInJOU0N0OGZ0ZUlFU3BSdVoyRExHL1E9PVwifSIsImV4cCI6MTc4NDIxODQwMX0.5cShjaMGPXfwYEZSjT9FrRkEmop0k6IkTh1jWg48vag"
                 }
             }
         })
@@ -33,7 +33,7 @@ async def get_test_async_mcp()->list:
                 "url": "http://127.0.0.1:8095/mcp/test",
                 "transport": "streamable_http",
                 "headers": {
-                    "sx-jwt": "eyJhbGciOiJIUzI1NiJ9.eyJpYXQiOjE3ODM5NTE3MDYsInN1YiI6IntcImlzdXVlZEF0XCI6MTc4Mzk1MTcwNjY3NCxcIm5pY2tOYW1lXCI6XCLoiJLmlrDog5xcIixcInVzZXJOYW1lXCI6XCJzaHV4aW5zaGVuZ1wiLFwidXNlcklkXCI6XCIxOTIyODQyOTI1MzQwMDI0ODMyXCIsXCJvcmdJZFwiOlwiMVwiLFwiX194X19cIjpcInJOU0N0OGZ0ZUlFU3BSdVoyRExHL1E9PVwifSIsImV4cCI6MTc4Mzk3NzYyNn0.dwOShoTrKh5eQXDVKeFGzt8W6chn7Rohozd8X3ej3Ek"
+                    "sx-jwt": "eyJhbGciOiJIUzI1NiJ9.eyJpYXQiOjE3ODQxOTI0ODEsInN1YiI6IntcImlzdXVlZEF0XCI6MTc4NDE5MjQ4MTQ4OSxcIm5pY2tOYW1lXCI6XCLoiJLmlrDog5xcIixcInVzZXJOYW1lXCI6XCJzaHV4aW5zaGVuZ1wiLFwidXNlcklkXCI6XCIxOTIyODQyOTI1MzQwMDI0ODMyXCIsXCJvcmdJZFwiOlwiMVwiLFwiX194X19cIjpcInJOU0N0OGZ0ZUlFU3BSdVoyRExHL1E9PVwifSIsImV4cCI6MTc4NDIxODQwMX0.5cShjaMGPXfwYEZSjT9FrRkEmop0k6IkTh1jWg48vag"
                 }
             }
         })

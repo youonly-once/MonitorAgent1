@@ -1,5 +1,7 @@
 import os
+
 from langchain_community.chat_models import ChatTongyi
+
 from app.config.settings import settings
 
 

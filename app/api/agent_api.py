@@ -1,21 +1,19 @@
-import asyncio
+import sys
+import sys
 import threading
-from typing import TypedDict
 
-import json
 from fastapi import APIRouter
-import uvicorn
+from langchain_core.messages import HumanMessage
 from langgraph.types import Command
 from starlette.responses import StreamingResponse
 
-from app.agent.event_agent.graph import create_event_graph
-from langchain_core.messages import HumanMessage
+from app.agent.event_agent.graph import graph
 
 router = APIRouter(
     prefix="/agent",
     tags=["Agent"]
 )
-graph=create_event_graph()
+
 
 @router.get("/chat", response_model=list|str)
 async def chat(msg:str):
@@ -28,7 +26,10 @@ async def chat(msg:str):
 
 @router.get("/chat-stream")
 async def chat_stream(msg: str):
-   return await agent_stream_messages("1",msg)
+    for k in sys.modules:
+        if "container" in k:
+            print(k)
+    return await agent_stream_messages("1",msg)
 
 
 @router.get("/resume", response_model=str)
