@@ -16,9 +16,9 @@ class McpContainer(containers.DeclarativeContainer):
                 "headers": settings.mcp_servers["weather"].headers
             },
             "test": {
-                "url": settings.mcp_servers["weather"].url,
+                "url": settings.mcp_servers["test"].url,
                 "transport": "streamable_http",
-                "headers": settings.mcp_servers["weather"].headers
+                "headers": settings.mcp_servers["test"].headers
             }
         }
     )
