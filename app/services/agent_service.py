@@ -1,14 +1,43 @@
+"""
+Agent 业务服务模块。
+
+封装对 LangGraph 编译后图实例的各种调用方式，包括同步调用、
+流式调用以及中断恢复等高层操作。
+"""
+
 from langchain_core.messages import HumanMessage
 from langgraph.types import Command
 from starlette.responses import StreamingResponse
 
 
 class AgentService:
+    """
+    Agent 服务类，负责与 LangGraph 交互。
+
+    Attributes:
+        graph: 编译后的 LangGraph 状态图实例。
+    """
 
     def __init__(self, graph):
+        """
+        初始化 AgentService。
+
+        Args:
+            graph: 编译后的 LangGraph 图实例。
+        """
         self.graph = graph
 
     async def agent_invoke(self,user_id, message):
+        """
+        单次调用图实例，完成一次完整的推理或工具执行流程。
+
+        Args:
+            user_id: 用户唯一标识，用于线程隔离。
+            message: 用户发送的消息对象（HumanMessage）。
+
+        Returns:
+            dict: 图执行结束后的完整状态字典。
+        """
         config = {
             "configurable": {
                 "thread_id": user_id
@@ -23,6 +52,16 @@ class AgentService:
         )
 
     async def agent_stream(self,user_id, msg: str):
+        """
+        以 SSE 流式方式执行对话（基于 astream）。
+
+        Args:
+            user_id: 用户唯一标识。
+            msg: 用户输入的原始文本消息。
+
+        Returns:
+            StreamingResponse: SSE 流式响应。
+        """
         config = {
             "configurable": {
                 "thread_id": user_id
@@ -60,6 +99,16 @@ class AgentService:
         )
 
     async def agent_stream_messages(self,user_id: str, msg: str):
+        """
+        以 SSE 流式方式执行对话（基于 astream_events v2）。
+
+        Args:
+            user_id: 用户唯一标识。
+            msg: 用户输入的原始文本消息。
+
+        Returns:
+            StreamingResponse: SSE 流式响应。
+        """
         config = {"configurable": {"thread_id": user_id}}
         return await self.agent_stream_output(self.graph.astream_events(
             {"messages": [HumanMessage(content=msg)]},
@@ -68,6 +117,19 @@ class AgentService:
         ))
 
     async def agent_stream_output(self,stream):
+        """
+        将 LangGraph 的 astream_events 异步迭代器包装为 FastAPI StreamingResponse。
+
+        主要处理两类事件：
+        - on_chat_model_stream: 提取 LLM 流式输出的文本内容并 yield；
+        - 流结束后检查 state.interrupts，若存在中断则 yield 中断信息。
+
+        Args:
+            stream: LangGraph astream_events 返回的异步事件流。
+
+        Returns:
+            StreamingResponse: SSE 格式的流式响应。
+        """
         config = {
             "configurable": {
                 "thread_id": "1"
@@ -108,6 +170,15 @@ class AgentService:
 
 
     async def get_state(self, user_id):
+        """
+        获取指定用户线程的当前状态。
+
+        Args:
+            user_id: 用户唯一标识。
+
+        Returns:
+            Any: 当前线程的状态对象。
+        """
 
         config = {
             "configurable": {

@@ -1,3 +1,10 @@
+"""
+顶层应用容器模块。
+
+负责整合所有子容器（配置、数据库、MCP、LLM、Agent），
+构建完整的依赖注入图谱。
+"""
+
 from dependency_injector import containers, providers
 
 from core.container.agent_container import AgentContainer
@@ -8,6 +15,16 @@ from core.container.mcp_container import McpContainer
 
 
 class AppContainer(containers.DeclarativeContainer):
+    """
+    应用根容器，聚合所有业务子容器。
+
+    Attributes:
+        config_container: 配置子容器，管理环境变量与配置加载。
+        db_container: 数据库子容器，管理 Checkpointer 生命周期。
+        mcp_container: MCP 子容器，管理 MCP 客户端与工具缓存。
+        llm_container: LLM 子容器，管理大模型实例与工具绑定。
+        agent_container: Agent 子容器，管理 LangGraph 编译图与服务。
+    """
 
     config_container = providers.Container(
         ConfigContainer

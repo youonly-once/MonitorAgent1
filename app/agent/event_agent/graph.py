@@ -1,3 +1,15 @@
+"""
+Event Agent 的 LangGraph 图构建模块。
+
+负责将 LLM 节点、确认节点、工具节点以及路由函数组装为完整的状态图，
+并编译为可执行的 CompiledStateGraph。
+
+图的执行流程：
+START -> llm -> [tool_router] -> confirm / END
+confirm -> [confirm_router] -> tool / llm / END
+tool -> llm
+"""
+
 from langchain_core.messages import HumanMessage
 from langgraph.constants import START
 from langgraph.graph import StateGraph
@@ -9,6 +21,17 @@ from .state import EventState
 
 
 def create_event_graph(mcp_tools, checkpointer, llm_with_tools):
+    """
+    创建并编译 Event Agent 的状态图。
+
+    Args:
+        mcp_tools: MCP 工具对象列表，供 ToolNode 执行调用。
+        checkpointer: 状态检查点存储器，用于持久化对话状态。
+        llm_with_tools: 已绑定工具的 LLM 实例，用于生成回复和工具调用。
+
+    Returns:
+        CompiledStateGraph: 编译后的可执行状态图。
+    """
     builder = StateGraph(EventState)
 
     # 直接实例化节点

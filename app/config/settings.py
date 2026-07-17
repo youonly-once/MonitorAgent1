@@ -1,3 +1,10 @@
+"""
+应用配置模块。
+
+基于 Pydantic Settings 实现类型安全的配置加载，支持通过 YAML 文件
+按环境（development / production / testing）区分配置。
+"""
+
 # config/settings.py
 
 import os
@@ -7,11 +14,31 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from config.loader import load_yaml
 
 class MCPServerConfig(BaseModel):
+    """
+    单个 MCP 服务器的连接配置。
+
+    Attributes:
+        url: MCP 服务器的 HTTP/Streamable HTTP 端点地址。
+        transport: 传输协议，默认为 "streamable_http"。
+        headers: 请求头字典，用于身份验证等场景。
+    """
     url: str
     transport: str = "streamable_http"
     headers: dict[str, str]
 
 class Settings(BaseSettings):
+    """
+    全局应用配置类。
+
+    Attributes:
+        dashscope_api_key: 阿里云 DashScope（通义千问）API 密钥。
+        mcp_servers: MCP 服务器映射，键为服务标识，值为连接配置。
+        CHECKPOINTER_TYPE: LangGraph 检查点类型，支持 memory / sqlite / postgres。
+        SQLITE_PATH: SQLite 数据库文件路径。
+        API_HOST: FastAPI 服务监听地址。
+        API_PORT: FastAPI 服务监听端口。
+        LOG_LEVEL: 日志级别。
+    """
     # 大模型
     dashscope_api_key: str
     # MCP服务
@@ -25,7 +52,15 @@ class Settings(BaseSettings):
     LOG_LEVEL: str = "INFO"
 
 def load_settings() -> Settings:
-   app_env = os.getenv("APP_ENV", "development")
-   config = load_yaml(f"config/config.{app_env}.yaml")
-   return Settings(**config)
+    """
+    根据当前 APP_ENV 环境变量加载对应环境的配置。
+
+    读取 config/config.{APP_ENV}.yaml 并映射到 Settings 模型。
+
+    Returns:
+        Settings: 类型安全且已校验的应用配置实例。
+    """
+    app_env = os.getenv("APP_ENV", "development")
+    config = load_yaml(f"config/config.{app_env}.yaml")
+    return Settings(**config)
 

@@ -1,3 +1,10 @@
+"""
+应用主入口模块。
+
+负责初始化 FastAPI 应用、依赖注入容器以及 MCP 工具，
+并通过 Uvicorn 启动 ASGI 服务。
+"""
+
 from contextlib import asynccontextmanager
 
 import uvicorn
@@ -11,6 +18,20 @@ app_container = AppContainer()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    """
+    应用生命周期管理器。
+
+    在启动阶段完成以下工作：
+    1. Wire 依赖注入容器到指定模块；
+    2. 将容器挂载到 app.state 以便在请求中访问；
+    3. 异步初始化 MCP 客户端并拉取工具列表缓存到全局。
+
+    Args:
+        app: FastAPI 应用实例。
+
+    Yields:
+        None: 控制权交还给 FastAPI，开始接收请求。
+    """
     app_container.wire(
         modules=[
             "app.api.agent_api",
@@ -30,6 +51,12 @@ async def lifespan(app: FastAPI):
 
 
 def create_app() -> FastAPI:
+    """
+    工厂函数，创建并配置 FastAPI 应用实例。
+
+    Returns:
+        FastAPI: 配置完毕的 FastAPI 应用实例。
+    """
     settings = app_container.config_container.settings()
     app = FastAPI(
         title="Monitor Agent",
