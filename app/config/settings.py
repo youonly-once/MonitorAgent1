@@ -38,9 +38,14 @@ class Settings(BaseSettings):
         API_HOST: FastAPI 服务监听地址。
         API_PORT: FastAPI 服务监听端口。
         LOG_LEVEL: 日志级别。
+        VECTOR_STORE_TYPE: 向量数据库类型，支持 milvus / chroma。
+        RETRIEVER_TOP_K: 检索返回的最大文档数。
+        RETRIEVER_SCORE_THRESHOLD: 相似度分数阈值，低于该值的结果将被过滤（0~1）。
         MILVUS_HOST: Milvus 向量数据库主机地址。
         MILVUS_PORT: Milvus 向量数据库端口。
         MILVUS_COLLECTION_NAME: Milvus 集合名称。
+        CHROMA_PERSIST_DIRECTORY: Chroma 本地持久化目录。
+        CHROMA_COLLECTION_NAME: Chroma 集合名称。
     """
     # 大模型
     dashscope_api_key: str
@@ -53,10 +58,18 @@ class Settings(BaseSettings):
     API_HOST: str = "127.0.0.1"
     API_PORT: int = 8000
     LOG_LEVEL: str = "INFO"
+    # 向量数据库类型（milvus / chroma）
+    VECTOR_STORE_TYPE: str = "milvus"
+    # Retriever 检索参数
+    RETRIEVER_TOP_K: int = 3
+    RETRIEVER_SCORE_THRESHOLD: float = 0.7
     # Milvus 向量数据库
     MILVUS_HOST: str = "localhost"
     MILVUS_PORT: int = 19530
     MILVUS_COLLECTION_NAME: str = "iot_agent_docs"
+    # Chroma 向量数据库
+    CHROMA_PERSIST_DIRECTORY: str = "./data/chroma"
+    CHROMA_COLLECTION_NAME: str = "iot_agent_docs"
 
 def load_settings() -> Settings:
     """

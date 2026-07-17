@@ -4,7 +4,7 @@ Event Agent 的路由模块。
 提供条件边（conditional edges）所需的路由函数，根据当前状态决定图的走向。
 """
 
-from langchain_core.messages import SystemMessage,AIMessage
+from langchain_core.messages import SystemMessage, AIMessage, ToolMessage
 from langgraph.constants import END
 
 
@@ -15,17 +15,48 @@ def tool_router(state):
 
     判断最后一条消息是否包含 tool_calls：
     - 若有，则路由到 "confirm" 节点等待用户审批；
-    - 若无，则直接结束流程（END）。
+    - 若无，则检测是否存在"工具失败后放弃"的情况：
+      若最近一条 ToolMessage 为错误结果，且尚未纠正过，则追加一条
+      SystemMessage 推动模型重新尝试，并路由回 "llm"；否则结束流程（END）。
 
     Args:
         state: 当前图状态，包含 messages 列表。
 
     Returns:
-        str: "confirm" 或 END。
+        str: "confirm"、"llm" 或 END。
     """
-    message=state["messages"][-1]
+    messages = state["messages"]
+    message = messages[-1]
     if message.tool_calls:
         return "confirm"
+
+    # 检测"工具失败后放弃"：LLM 说要换种方式却没实际调用工具
+    # 从后往前找最近一条 ToolMessage
+    last_tool_idx = None
+    for i in range(len(messages) - 1, -1, -1):
+        if isinstance(messages[i], ToolMessage):
+            last_tool_idx = i
+            break
+
+    if last_tool_idx is not None:
+        last_tool_msg = messages[last_tool_idx]
+        is_error = (
+            "执行失败" in last_tool_msg.content
+            or "不存在" in last_tool_msg.content
+        )
+        # 检查错误之后是否已经纠正提示过，避免无限循环
+        already_nudged = any(
+            isinstance(m, SystemMessage) and "重新调用工具" in m.content
+            for m in messages[last_tool_idx + 1:]
+        )
+        if is_error and not already_nudged:
+            messages.append(SystemMessage(
+                content="你刚才的工具调用失败了，但当前回复没有包含新的工具调用。"
+                        "请要么用修正后的参数重新调用工具，要么向用户明确说明无法完成的原因，"
+                        "不要只说\"换一种方式\"却不实际行动。"
+            ))
+            return "llm"
+
     return END
 
 

@@ -17,26 +17,25 @@ def create_mcp_client(settings):
     """
     根据配置创建 MultiServerMCPClient 实例。
 
+    遍历 settings.mcp_servers 中的所有服务器配置，
+    自动构建 MultiServerMCPClient 所需的参数字典，
+    不再硬编码服务器名称。
+
     Args:
         settings: 应用配置对象，需包含 mcp_servers 字典。
 
     Returns:
         MultiServerMCPClient: 已配置好的 MCP 多服务客户端。
     """
-    return MultiServerMCPClient(
-        {
-            "weather": {
-                "url": settings.mcp_servers["weather"].url,
-                "transport": "streamable_http",
-                "headers": settings.mcp_servers["weather"].headers
-            },
-            "test": {
-                "url": settings.mcp_servers["test"].url,
-                "transport": "streamable_http",
-                "headers": settings.mcp_servers["test"].headers
-            }
+    servers = {
+        name: {
+            "url": server.url,
+            "transport": server.transport,
+            "headers": server.headers,
         }
-    )
+        for name, server in settings.mcp_servers.items()
+    }
+    return MultiServerMCPClient(servers)
 
 
 def set_mcp_tools(tools):
