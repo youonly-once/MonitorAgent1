@@ -46,9 +46,10 @@ class ToolExecutorNode:
         writer = get_stream_writer()
         last_message = state["messages"][-1]
         tool_calls = last_message.tool_calls or []
+        writer(f"[ToolExecutorNode] 收到 {len(tool_calls)} 个工具调用\n")
 
         results = []
-        for tc in tool_calls:
+        for idx, tc in enumerate(tool_calls, 1):
             name = tc.get("name")
             args = tc.get("args", {}) or {}
             tc_id = tc.get("id")
@@ -56,11 +57,11 @@ class ToolExecutorNode:
 
             if tool is None:
                 msg = f"工具 {name} 不存在，无法执行"
-                writer(msg)
+                writer(f"[ToolExecutorNode] {msg}\n")
                 results.append(ToolMessage(content=msg, tool_call_id=tc_id))
                 continue
 
-            writer(f"正在执行工具：{name}({args})")
+            writer(f"[ToolExecutorNode] ({idx}/{len(tool_calls)}) 正在执行工具：{name}({args})\n")
             try:
                 result = await tool.ainvoke(args)
                 # result 可能是字符串、ToolMessage 或其它带 content 的对象
@@ -70,13 +71,17 @@ class ToolExecutorNode:
                     content = result.content
                 else:
                     content = str(result)
+                # 截断过长的结果用于日志展示
+                preview = content if len(content) <= 200 else content[:200] + "..."
+                writer(f"[ToolExecutorNode] 工具 {name} 执行成功，结果预览：{preview}\n")
                 results.append(ToolMessage(content=content, tool_call_id=tc_id))
             except Exception as e:
                 err = f"工具 {name} 执行失败：{e}"
-                writer(err)
+                writer(f"[ToolExecutorNode] {err}\n")
                 # 把错误信息作为 ToolMessage 返回，LLM 可据此生成补救回复
                 results.append(ToolMessage(content=err, tool_call_id=tc_id))
 
+        writer(f"[ToolExecutorNode] 工具执行阶段完成，共产生 {len(results)} 条结果\n")
         return {"messages": results}
 
 class ConfirmNode:
@@ -112,17 +117,21 @@ class ConfirmNode:
                 - total_tool_calls: 所有原始工具调用列表。
                 - approval_status: "all" / "partial" / "none" / "no_tools"。
         """
+        writer = get_stream_writer()
         total_tool_calls = state["messages"][-1].tool_calls
         if not total_tool_calls:
+            writer("[ConfirmNode] 未检测到工具调用，approval_status=no_tools\n")
             return {
                 "approved": False,
                 "tool_calls": [],
                 "total_tool_calls": [],
                 "approval_status": "no_tools"
             }
+        writer(f"[ConfirmNode] 待确认工具调用共 {len(total_tool_calls)} 个，等待用户审批...\n")
         approved_tools = []
 
-        for tc in total_tool_calls:
+        for idx, tc in enumerate(total_tool_calls, 1):
+            writer(f"[ConfirmNode] ({idx}/{len(total_tool_calls)}) 请求确认：{tc['name']}({tc['args']})\n")
             result = interrupt({
                 "type": "tool_confirm",
                 "tool": tc,
@@ -130,17 +139,23 @@ class ConfirmNode:
             })
 
             if result.get("approved", False):
+                writer(f"[ConfirmNode] 用户批准执行：{tc['name']}\n")
                 approved_tools.append(tc)
             else:
                 # 用户拒绝，可以选择跳过或中断整个流程
-                print(f"工具 {tc['name']} 被拒绝执行")
+                writer(f"[ConfirmNode] 用户拒绝执行：{tc['name']}\n")
 
+        approval_status = (
+            "partial" if 0 < len(approved_tools) < len(total_tool_calls)
+            else "all" if len(approved_tools) == len(total_tool_calls)
+            else "none"
+        )
+        writer(f"[ConfirmNode] 审批完成：批准 {len(approved_tools)}/{len(total_tool_calls)}，approval_status={approval_status}\n")
         return {
             "approved": len(approved_tools) > 0,
             "tool_calls": approved_tools,  # 只包含批准的工具
             "total_tool_calls": total_tool_calls,  # 所有工具（用于比较）
-            "approval_status": "partial" if 0 < len(approved_tools) < len(total_tool_calls) else "all" if len(
-                approved_tools) == len(total_tool_calls) else "none"
+            "approval_status": approval_status
         }
 
 
@@ -172,7 +187,8 @@ class LlmNode:
             dict: 包含 messages 键的状态更新片段，值为聚合后的 AIMessage 列表。
         """
         writer = get_stream_writer()
-        writer("进入LLM节点")
+        msg_count = len(state["messages"])
+        writer(f"[LlmNode] 进入 LLM 节点，当前消息数：{msg_count}\n")
 
         accumulated = None
         async for chunk in self.llm_with_tools.astream(state["messages"]):
@@ -183,6 +199,13 @@ class LlmNode:
             # LLM token 流式由 stream_mode="messages" 捕获，无需 writer 推送
 
         final_message = message_chunk_to_message(accumulated)
+        # 输出本次推理的概要信息
+        if final_message.tool_calls:
+            tool_names = [tc.get("name", "?") for tc in final_message.tool_calls]
+            writer(f"[LlmNode] 推理完成，产生 {len(final_message.tool_calls)} 个工具调用：{tool_names}\n")
+        else:
+            content_preview = (final_message.content or "")[:100]
+            writer(f"[LlmNode] 推理完成，未触发工具调用，回复预览：{content_preview}\n")
         return {
             "messages": [final_message]
         }
@@ -218,7 +241,10 @@ class RetrieverNode:
         Returns:
             dict: 包含 messages 键的状态更新片段，值为装载资料的 SystemMessage。
         """
+        writer = get_stream_writer()
         message = state["messages"][-1]
+        query_preview = (message.content or "")[:80]
+        writer(f"[RetrieverNode] 开始检索，query 预览：{query_preview}\n")
         results = self.retriever.invoke(
             message.content
         )
@@ -228,8 +254,11 @@ class RetrieverNode:
                 for doc in results
             )
             system_content = f"以下是相关参考资料，请结合这些资料回答用户问题：\n{context}"
+            writer(f"[RetrieverNode] 检索到 {len(results)} 条相关文档，上下文长度 {len(context)} 字符\n")
+            return {
+                "messages": [AIMessage(content=system_content)]
+            }
+
         else:
-            system_content = "未检索到相关资料，请根据自身知识回答；若无法确定，请明确告知用户。"
-        return {
-            "messages": [AIMessage(content=system_content)]
-        }
+            writer("[RetrieverNode] 未检索到相关文档，将提示 LLM 使用自身知识\n")
+            return {}

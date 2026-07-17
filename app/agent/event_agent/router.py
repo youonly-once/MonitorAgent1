@@ -5,6 +5,7 @@ Event Agent 的路由模块。
 """
 
 from langchain_core.messages import SystemMessage, AIMessage, ToolMessage
+from langgraph.config import get_stream_writer
 from langgraph.constants import END
 
 # 最大重试次数，避免 LLM 循环调用浪费 token
@@ -28,9 +29,12 @@ def tool_router(state):
     Returns:
         str: "confirm"、"llm" 或 END。
     """
+    writer = get_stream_writer()
     messages = state["messages"]
     message = messages[-1]
     if message.tool_calls:
+        tool_names = [tc.get("name", "?") for tc in message.tool_calls]
+        writer(f"[tool_router] 检测到 {len(message.tool_calls)} 个 tool_calls：{tool_names} → 路由到 confirm\n")
         return "confirm"
 
     # 检测"工具失败后放弃"：LLM 说要换种方式却没实际调用工具
@@ -58,8 +62,12 @@ def tool_router(state):
                         "请要么用修正后的参数重新调用工具，要么向用户明确说明无法完成的原因，"
                         "不要只说\"换一种方式\"却不实际行动。"
             ))
+            writer(f"[tool_router] 检测到工具失败后放弃，已发纠正提示 {nudge_count + 1}/{MAX_RETRY_COUNT} → 路由回 llm\n")
             return "llm"
+        elif is_error:
+            writer(f"[tool_router] 工具失败但纠正次数已达上限 {MAX_RETRY_COUNT} → 结束流程\n")
 
+    writer("[tool_router] 无 tool_calls 且无需重试 → 结束流程\n")
     return END
 
 
@@ -80,19 +88,25 @@ def confirm_router(state):
     Returns:
         str: "tool"、"llm" 或 END。
     """
+    writer = get_stream_writer()
     approval_status = state.get("approval_status", "none")
     tool_calls = state.get("tool_calls", [])
+    writer(f"[confirm_router] approval_status={approval_status}, 已批准工具数={len(tool_calls)}\n")
     # 路由逻辑
     if approval_status in ["all", "partial"] and tool_calls:
+        writer(f"[confirm_router] → 路由到 tool 执行 {len(tool_calls)} 个工具\n")
         return "tool"
     elif approval_status == "no_tools":
         state["messages"].append(AIMessage(content="没有检测到工具调用，尝试其它方法"))
+        writer("[confirm_router] → 路由回 llm（无工具调用）\n")
         return "llm"
     elif approval_status == "none":
         state["messages"].append(
             AIMessage(content="用户拒绝了所有工具调用，请用文字回答用户的问题")
         )
+        writer("[confirm_router] → 路由回 llm（用户全部拒绝）\n")
         return "llm"
     else:
         # 兜底逻辑
+        writer("[confirm_router] → 兜底结束流程\n")
         return END
