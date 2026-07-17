@@ -1,19 +1,23 @@
+from langchain_core.messages import HumanMessage
 from langgraph.constants import START
 from langgraph.graph import StateGraph
 from langgraph.prebuilt import ToolNode
 
-from core.container.db_container import container
-from .nodes import *
+from .nodes import LlmNode, ConfirmNode
 from .router import *
 from .state import EventState
 
 
-def create_event_graph():
+def create_event_graph(mcp_tools, checkpointer, llm_with_tools):
     builder = StateGraph(EventState)
-    tools = McpContainer.tool_manager().get_tools()
+
+    # 直接实例化节点
+    llm_node = LlmNode(llm_with_tools)
+    confirm_node = ConfirmNode(llm_with_tools)
+
     builder.add_node("llm", llm_node)
     builder.add_node("confirm", confirm_node)
-    builder.add_node("tool", ToolNode(tools))
+    builder.add_node("tool", ToolNode(mcp_tools))
 
     builder.add_edge(START, "llm")
 
@@ -39,6 +43,5 @@ def create_event_graph():
     builder.add_edge("tool", "llm")
 
     return builder.compile(
-        checkpointer=container.get_checkpointer()
+        checkpointer=checkpointer
     )
-graph=create_event_graph()

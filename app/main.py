@@ -2,21 +2,35 @@ from contextlib import asynccontextmanager
 
 import uvicorn
 from fastapi import FastAPI
-
 from app.api.agent_api import router as agent_router
-from app.config.settings import settings
+from core.container.app_container import AppContainer
 
-from core.container.db_container import container
-
+from core.container.db_container import DbContainer
+# 启动前创建 container
+app_container = AppContainer()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    await container.async_startup()
+    app_container.wire(
+        modules=[
+            "app.api.agent_api",
+        ]
+    )
+    app.state.container = app_container
+
+    # 在 lifespan 中异步初始化 MCP tools 并缓存
+    client = app_container.mcp_container.mcp_client()
+    tools = await client.get_tools()
+    from core.container.mcp_container import set_mcp_tools
+    set_mcp_tools(tools)
+
+    #await app_container.db_container.async_startup()
     yield
-    await container.async_shutdown()
+   # await app_container.db_container.async_shutdown()
 
 
 def create_app() -> FastAPI:
+    settings = app_container.config_container.settings()
     app = FastAPI(
         title="Monitor Agent",
         version="1.0.0",
@@ -30,10 +44,11 @@ def create_app() -> FastAPI:
 
 
 if __name__ == "__main__":
+    settings = app_container.config_container.settings()
     uvicorn.run(
         "app.main:create_app",
         host=settings.API_HOST,
         port=settings.API_PORT,
-        reload=settings.LOG_LEVEL == "DEBUG",
+        reload=False,
         factory=True,
     )
