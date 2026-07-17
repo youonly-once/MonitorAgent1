@@ -7,6 +7,9 @@ Event Agent 的路由模块。
 from langchain_core.messages import SystemMessage, AIMessage, ToolMessage
 from langgraph.constants import END
 
+# 最大重试次数，避免 LLM 循环调用浪费 token
+MAX_RETRY_COUNT = 3
+
 
 """ 判断是否执行工具执行->用户确认  不执行->结束"""
 def tool_router(state):
@@ -16,8 +19,8 @@ def tool_router(state):
     判断最后一条消息是否包含 tool_calls：
     - 若有，则路由到 "confirm" 节点等待用户审批；
     - 若无，则检测是否存在"工具失败后放弃"的情况：
-      若最近一条 ToolMessage 为错误结果，且尚未纠正过，则追加一条
-      SystemMessage 推动模型重新尝试，并路由回 "llm"；否则结束流程（END）。
+      若最近一条 ToolMessage 为错误结果，且累计纠正次数未超过 MAX_RETRY_COUNT，
+      则追加一条 SystemMessage 推动模型重新尝试，并路由回 "llm"；否则结束流程（END）。
 
     Args:
         state: 当前图状态，包含 messages 列表。
@@ -44,12 +47,12 @@ def tool_router(state):
             "执行失败" in last_tool_msg.content
             or "不存在" in last_tool_msg.content
         )
-        # 检查错误之后是否已经纠正提示过，避免无限循环
-        already_nudged = any(
-            isinstance(m, SystemMessage) and "重新调用工具" in m.content
-            for m in messages[last_tool_idx + 1:]
+        # 统计已发出的纠正提示次数，达到上限则不再重试，避免无限循环浪费 token
+        nudge_count = sum(
+            1 for m in messages
+            if isinstance(m, SystemMessage) and "重新调用工具" in m.content
         )
-        if is_error and not already_nudged:
+        if is_error and nudge_count < MAX_RETRY_COUNT:
             messages.append(SystemMessage(
                 content="你刚才的工具调用失败了，但当前回复没有包含新的工具调用。"
                         "请要么用修正后的参数重新调用工具，要么向用户明确说明无法完成的原因，"

@@ -98,5 +98,9 @@ async def resume(approved:bool,user_id:str = '1',
             "thread_id":user_id
         }
     }
-    result = service.graph.astream_events(Command(resume={"approved": approved}), config)
+    result = service.graph.astream(
+        Command(resume={"approved": approved}),
+        config,
+        stream_mode=["messages", "custom"]
+    )
     return await service.agent_stream_output(result)

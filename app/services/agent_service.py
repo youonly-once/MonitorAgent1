@@ -100,7 +100,11 @@ class AgentService:
 
     async def agent_stream_messages(self,user_id: str, msg: str):
         """
-        以 SSE 流式方式执行对话（基于 astream_events v2）。
+        以 SSE 流式方式执行对话（基于 astream 多模式流）。
+
+        同时捕获 LLM 流式输出（messages 模式）和节点通过 get_stream_writer
+        推送的中间状态信息（custom 模式），确保前端能看到工具执行状态、
+        错误信息等中间消息，而非仅最终回复。
 
         Args:
             user_id: 用户唯一标识。
@@ -110,22 +114,26 @@ class AgentService:
             StreamingResponse: SSE 流式响应。
         """
         config = {"configurable": {"thread_id": user_id}}
-        return await self.agent_stream_output(self.graph.astream_events(
+        stream =  self.graph.astream(
             {"messages": [HumanMessage(content=msg)]},
             config=config,
-            version="v2"
-        ))
+            stream_mode=["messages", "custom"]
+        )
+        return await self.agent_stream_output(stream)
 
     async def agent_stream_output(self,stream):
         """
-        将 LangGraph 的 astream_events 异步迭代器包装为 FastAPI StreamingResponse。
+        将 LangGraph 的多模式 astream 异步迭代器包装为 FastAPI StreamingResponse。
 
-        主要处理两类事件：
-        - on_chat_model_stream: 提取 LLM 流式输出的文本内容并 yield；
-        - 流结束后检查 state.interrupts，若存在中断则 yield 中断信息。
+        同时处理两类流模式：
+        - messages: LLM 流式输出的文本内容（token 级）；
+        - custom: 节点通过 get_stream_writer 推送的中间状态信息
+          （如"正在执行工具"、错误信息等）。
+
+        流结束后检查 state.interrupts，若存在中断则 yield 中断信息。
 
         Args:
-            stream: LangGraph astream_events 返回的异步事件流。
+            stream: LangGraph astream 返回的异步流（stream_mode=["messages", "custom"]）。
 
         Returns:
             StreamingResponse: SSE 格式的流式响应。
@@ -138,15 +146,18 @@ class AgentService:
 
         async def event_generator():
             try:
-                # 使用 astream_events 可以捕获所有事件
-                async for event in stream:
-                    # 处理消息流
-                    if event["event"] == "on_chat_model_stream":
-                        chunk = event["data"]["chunk"]
+                async for mode, data in stream:
+                    if mode == "messages":
+                        # messages 模式: data 为 (chunk, metadata)
+                        chunk, metadata = data
                         if chunk.content:
                             yield chunk.content
+                    elif mode == "custom":
+                        # custom 模式: data 为 writer 推送的中间消息
+                        if data:
+                            yield str(data)
 
-                # 第二步：流结束后检查是否有中断
+                # 流结束后检查是否有中断
                 state = await self.graph.aget_state(config)
                 if state and hasattr(state, 'interrupts') and state.interrupts:
                     interrupt_data = state.interrupts[-1].value

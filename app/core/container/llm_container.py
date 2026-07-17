@@ -23,7 +23,7 @@ def get_llm_with_tools( settings, mcp_tools):
         ChatTongyi: 已绑定工具的模型实例。
     """
     llm = ChatTongyi(
-        model="deepseek-v4-pro",
+        model="deepseek-v4-flash",
         api_key=settings.dashscope_api_key,
         streaming=True
     )

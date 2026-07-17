@@ -27,7 +27,7 @@ def get_llm(settings):
     os.environ.pop('https_proxy', None)
 
     return ChatTongyi(
-        model="deepseek-v4-pro",
+        model="deepseek-v4-flash",
         api_key=settings.dashscope_api_key,
         streaming=True
     )

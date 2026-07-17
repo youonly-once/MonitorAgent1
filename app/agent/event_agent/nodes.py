@@ -180,9 +180,7 @@ class LlmNode:
                 accumulated = chunk
             else:
                 accumulated += chunk
-
-            if chunk.content:
-                writer(chunk.content)
+            # LLM token 流式由 stream_mode="messages" 捕获，无需 writer 推送
 
         final_message = message_chunk_to_message(accumulated)
         return {
