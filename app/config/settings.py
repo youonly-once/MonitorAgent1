@@ -38,6 +38,9 @@ class Settings(BaseSettings):
         API_HOST: FastAPI 服务监听地址。
         API_PORT: FastAPI 服务监听端口。
         LOG_LEVEL: 日志级别。
+        MILVUS_HOST: Milvus 向量数据库主机地址。
+        MILVUS_PORT: Milvus 向量数据库端口。
+        MILVUS_COLLECTION_NAME: Milvus 集合名称。
     """
     # 大模型
     dashscope_api_key: str
@@ -50,6 +53,10 @@ class Settings(BaseSettings):
     API_HOST: str = "127.0.0.1"
     API_PORT: int = 8000
     LOG_LEVEL: str = "INFO"
+    # Milvus 向量数据库
+    MILVUS_HOST: str = "localhost"
+    MILVUS_PORT: int = 19530
+    MILVUS_COLLECTION_NAME: str = "iot_agent_docs"
 
 def load_settings() -> Settings:
     """

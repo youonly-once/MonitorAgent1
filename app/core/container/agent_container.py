@@ -19,18 +19,21 @@ class AgentContainer(containers.DeclarativeContainer):
         mcp_tools: 外部注入的 MCP 工具列表。
         checkpointer: 外部注入的状态检查点存储器。
         llm_with_tools: 外部注入的已绑定工具的大模型实例。
+        retriever: 外部注入的 RAG 检索器实例。
         graph: 编译后的 LangGraph 状态图单例。
         agent_service: AgentService 工厂，每次请求创建新实例。
     """
     mcp_tools = providers.Dependency()
     checkpointer = providers.Dependency()
     llm_with_tools = providers.Dependency()
+    retriever = providers.Dependency()
 
     graph = providers.Singleton(
         create_event_graph,
         mcp_tools=mcp_tools,
         checkpointer=checkpointer,
         llm_with_tools=llm_with_tools,
+        retriever=retriever,
     )
 
     agent_service = providers.Factory(

@@ -7,6 +7,7 @@ Event Agent 的状态定义模块。
 from typing import TypedDict, Annotated
 from langchain_core.messages import AnyMessage
 from langgraph.graph.message import add_messages
+from langchain_core.documents import Document
 
 
 class EventState(TypedDict):
@@ -33,3 +34,5 @@ class EventState(TypedDict):
     approval_status: str  # "all" / "partial" / "none" / "no_tools"
     # 等待用户确认的工具
     pending_tool:str | None
+    # 等待用户确认的工具
+    context:list[Document]

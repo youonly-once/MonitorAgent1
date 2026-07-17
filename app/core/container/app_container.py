@@ -12,6 +12,7 @@ from core.container.config_container import ConfigContainer
 from core.container.db_container import DbContainer
 from core.container.llm_container import LLMContainer
 from core.container.mcp_container import McpContainer
+from core.container.rag_container import RagContainer
 
 
 class AppContainer(containers.DeclarativeContainer):
@@ -46,9 +47,15 @@ class AppContainer(containers.DeclarativeContainer):
         mcp_tools=mcp_container.mcp_tools,
     )
 
+    rag_container = providers.Container(
+        RagContainer,
+        settings=config_container.settings,
+    )
+
     agent_container = providers.Container(
         AgentContainer,
         mcp_tools=mcp_container.mcp_tools,
         checkpointer=db_container.checkpointer,
         llm_with_tools=llm_container.llm_with_tools,
+        retriever=rag_container.retriever,
     )

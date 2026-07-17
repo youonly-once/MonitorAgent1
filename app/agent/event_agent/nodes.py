@@ -4,8 +4,9 @@ Event Agent 的图节点实现模块。
 包含 LlmNode（大模型推理节点）和 ConfirmNode（用户确认中断节点）。
 所有节点均遵循 LangGraph 节点协议：接收 state 字典，返回更新后的 state 片段。
 """
-
-from langchain_core.messages import message_chunk_to_message
+from langchain_milvus import Milvus
+from langchain_community.embeddings import DashScopeEmbeddings
+from langchain_core.messages import HumanMessage, message_chunk_to_message
 from langgraph.config import get_stream_writer
 from langgraph.types import interrupt
 
@@ -72,6 +73,8 @@ class ConfirmNode:
             "approval_status": "partial" if 0 < len(approved_tools) < len(total_tool_calls) else "all" if len(
                 approved_tools) == len(total_tool_calls) else "none"
         }
+
+
 class LlmNode:
     """
     大模型推理节点。
@@ -115,4 +118,52 @@ class LlmNode:
         final_message = message_chunk_to_message(accumulated)
         return {
             "messages": [final_message]
+        }
+
+class RetrieverNode:
+    """
+    RAG 检索节点。
+
+    负责从向量数据库中检索相关文档，并将检索结果与用户问题组合为上下文，
+    传递给后续的 LLM 节点进行回答。
+    """
+
+    def __init__(self, retriever):
+        """
+        初始化 RetrieverNode。
+
+        Args:
+            retriever: LangChain Retriever 实例，用于从向量数据库检索文档。
+        """
+        self.retriever = retriever
+
+    async def __call__(self, state):
+        """
+        执行 RAG 检索。
+
+        根据用户问题从向量数据库中检索相关文档，构建包含上下文的新问题，
+        并将其追加到消息列表中。
+
+        Args:
+            state: 当前图状态，需包含 messages 列表。
+
+        Returns:
+            dict: 包含 messages 键的状态更新片段，值为追加了上下文的 HumanMessage。
+        """
+        message = state["messages"][-1]
+        results = self.retriever.invoke(
+            message
+        )
+        context = "\n".join(
+            doc.page_content
+            for doc in results
+        )
+        context_question = f"""
+                根据资料回答：
+                {context}
+                问题:
+                {message.content}
+            """
+        return {
+            "messages": [HumanMessage(content=context_question)]
         }

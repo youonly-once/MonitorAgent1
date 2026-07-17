@@ -15,12 +15,12 @@ from langgraph.constants import START
 from langgraph.graph import StateGraph
 from langgraph.prebuilt import ToolNode
 
-from .nodes import LlmNode, ConfirmNode
+from .nodes import LlmNode, ConfirmNode, RetrieverNode
 from .router import *
 from .state import EventState
 
 
-def create_event_graph(mcp_tools, checkpointer, llm_with_tools):
+def create_event_graph(mcp_tools, checkpointer, llm_with_tools, retriever):
     """
     创建并编译 Event Agent 的状态图。
 
@@ -28,6 +28,7 @@ def create_event_graph(mcp_tools, checkpointer, llm_with_tools):
         mcp_tools: MCP 工具对象列表，供 ToolNode 执行调用。
         checkpointer: 状态检查点存储器，用于持久化对话状态。
         llm_with_tools: 已绑定工具的 LLM 实例，用于生成回复和工具调用。
+        retriever: RAG 检索器实例，用于从向量数据库检索相关文档。
 
     Returns:
         CompiledStateGraph: 编译后的可执行状态图。
@@ -37,13 +38,15 @@ def create_event_graph(mcp_tools, checkpointer, llm_with_tools):
     # 直接实例化节点
     llm_node = LlmNode(llm_with_tools)
     confirm_node = ConfirmNode(llm_with_tools)
+    retrieval_node = RetrieverNode(retriever)
 
+    builder.add_node("retrieval_node", retrieval_node)
     builder.add_node("llm", llm_node)
     builder.add_node("confirm", confirm_node)
     builder.add_node("tool", ToolNode(mcp_tools))
 
-    builder.add_edge(START, "llm")
-
+    builder.add_edge(START, "retrieval_node")
+    builder.add_edge("retrieval_node", "llm")
     builder.add_conditional_edges(
         "llm",
         tool_router,
