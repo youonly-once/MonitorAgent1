@@ -6,7 +6,8 @@ Event Agent 的图节点实现模块。
 """
 from langchain_milvus import Milvus
 from langchain_community.embeddings import DashScopeEmbeddings
-from langchain_core.messages import HumanMessage, message_chunk_to_message, AIMessage, ToolMessage, SystemMessage
+from langchain_core.messages import HumanMessage, message_chunk_to_message, AIMessage, ToolMessage, SystemMessage, \
+    BaseMessage
 from langgraph.config import get_stream_writer
 from langgraph.types import interrupt
 
@@ -17,9 +18,11 @@ class ToolExecutorNode:
 
     替代 LangGraph 预构建的 ToolNode，增加对工具执行过程的实时推送：
     - 执行前提示正在调用哪个工具；
-    - 执行失败时通过 stream writer 把错误信息推送给客户端，避免“服务端报错但客户端无输出”；
+    - 执行失败时通过 stream writer 把错误信息推送给客户端，避免"服务端报错但客户端无输出"；
     - 同时将错误信息包装成 ToolMessage 返回给 LLM，保持图流程不中断。
     """
+
+    NAME = "tool"
 
     def __init__(self, tools):
         """
@@ -91,14 +94,17 @@ class ConfirmNode:
     等待用户审批。审批结果（approved）将决定后续路由走向。
     """
 
-    def __init__(self, llm_with_tools):
+    NAME = "confirm"
+
+    def __init__(self, llm_with_tools, prompt_engine=None):
         """
         初始化 ConfirmNode。
 
         Args:
             llm_with_tools: 已绑定工具的 LLM 实例（当前节点未直接使用，保持接口一致性）。
+            prompt_engine: 提示词模板引擎实例。
         """
-        pass
+        self.prompt_engine = prompt_engine
 
     async def __call__(self, state):
         """
@@ -131,10 +137,21 @@ class ConfirmNode:
 
         for idx, tc in enumerate(total_tool_calls, 1):
             writer(f"[ConfirmNode] ({idx}/{len(total_tool_calls)}) 请求确认：{tc['name']}({tc['args']})\n")
+            if self.prompt_engine:
+                try:
+                    content = self.prompt_engine.render("tool/approval.txt", {
+                        "tool_name": tc['name'],
+                        "tool_args": str(tc['args'])
+                    })
+                except Exception as e:
+                    writer(f"[ConfirmNode] 模板渲染失败，使用默认提示词：{e}\n")
+                    content = f"请确认是否执行工具：{tc['name']}({tc['args']})"
+            else:
+                content = f"请确认是否执行工具：{tc['name']}({tc['args']})"
             result = interrupt({
                 "type": "tool_confirm",
                 "tool": tc,
-                "content": f"请确认是否执行工具：{tc['name']}({tc['args']})"
+                "content": content
             })
 
             if result.get("approved", False):
@@ -166,21 +183,25 @@ class LlmNode:
     将中间内容实时推送出去。最终返回聚合后的完整消息。
     """
 
-    def __init__(self, llm_with_tools):
+    NAME = "llm"
+
+    def __init__(self, llm_with_tools, prompt_engine=None):
         """
         初始化 LlmNode。
 
         Args:
             llm_with_tools: 已绑定 MCP 工具的 LLM 实例，支持 astream 流式输出。
+            prompt_engine: 提示词模板引擎实例。
         """
         self.llm_with_tools = llm_with_tools
+        self.prompt_engine = prompt_engine
 
     async def __call__(self, state):
         """
         执行 LLM 流式推理。
 
         Args:
-            state: 当前图状态，需包含 messages 列表。
+            state: 当前图状态，需包含 messages 列表和 context（可选）。
 
         Returns:
             dict: 包含 messages 键的状态更新片段，值为聚合后的 AIMessage 列表。
@@ -189,15 +210,33 @@ class LlmNode:
         msg_count = len(state["messages"])
         writer(f"[LlmNode] 进入 LLM 节点，当前消息数：{msg_count}\n")
 
-        accumulated = None
-        async for chunk in self.llm_with_tools.astream(state["messages"]):
+        system_messages = []
+
+        if self.prompt_engine:
+            try:
+                system_prompt = self.prompt_engine.render("system/main.txt", {
+                    "agent_name": "IoT Agent",
+                })
+                system_messages.append(SystemMessage(content=system_prompt))
+                writer("[LlmNode] 已加载系统提示词模板：system/main.txt\n")
+            except Exception as e:
+                writer(f"[LlmNode] 系统提示词模板加载失败，使用默认：{e}\n")
+
+        context = state.get("context") or ""
+        if context:
+            system_messages.append(SystemMessage(content=context))
+
+        messages = system_messages + state["messages"]
+
+        accumulated:BaseMessage = None
+        async for chunk in self.llm_with_tools.astream(messages):
             if accumulated is None:
                 accumulated = chunk
             else:
                 accumulated += chunk
             # LLM token 流式由 stream_mode="messages" 捕获，无需 writer 推送
 
-        final_message = message_chunk_to_message(accumulated)
+        final_message:AIMessage = message_chunk_to_message(accumulated)
         # 输出本次推理的概要信息
         if final_message.tool_calls:
             tool_names = [tc.get("name", "?") for tc in final_message.tool_calls]
@@ -212,51 +251,66 @@ class RetrieverNode:
     """
     RAG 检索节点。
 
-    负责从向量数据库中检索相关文档，并将检索结果与用户问题组合为上下文，
-    传递给后续的 LLM 节点进行回答。
+    负责从向量数据库中检索相关文档，使用提示词模板格式化为上下文文本，
+    并存入 state["context"]，供后续 LLM 节点拼接到消息头部使用。
     """
 
-    def __init__(self, retriever):
+    NAME = "retrieval_node"
+
+    def __init__(self, retriever, prompt_engine=None):
         """
         初始化 RetrieverNode。
 
         Args:
             retriever: LangChain Retriever 实例，用于从向量数据库检索文档。
+            prompt_engine: 提示词模板引擎实例。
         """
         self.retriever = retriever
+        self.prompt_engine = prompt_engine
 
     async def __call__(self, state):
         """
         执行 RAG 检索。
 
-        根据用户问题从向量数据库中检索相关文档，将检索到的资料以 SystemMessage
-        形式注入消息列表，作为系统级上下文供后续 LLM 节点参考。
-        原始用户问题（HumanMessage）保持不变，避免重复。
+        根据用户最新一条消息从向量数据库中检索相关文档，
+        使用提示词模板格式化为上下文文本，存入 state["context"]。
 
         Args:
             state: 当前图状态，需包含 messages 列表。
 
         Returns:
-            dict: 包含 messages 键的状态更新片段，值为装载资料的 SystemMessage。
+            dict: 包含 context 键的状态更新片段，值为格式化后的上下文字符串。
         """
         writer = get_stream_writer()
         message = state["messages"][-1]
         query_preview = (message.content or "")[:80]
-        writer(f"[RetrieverNode] 开始检索，问题 预览：{query_preview}\n")
+        writer(f"[RetrieverNode] 开始检索，问题预览：{query_preview}\n")
         results = self.retriever.invoke(
             message.content
         )
         if results:
-            context = "\n".join(
-                doc.page_content
-                for doc in results
-            )
-            system_content = f"以下是相关参考资料，请结合这些资料回答用户问题：\n{context}"
-            writer(f"[RetrieverNode] 检索到 {len(results)} 条相关文档，上下文长度 {len(context)} 字符\n")
-            return {
-                "messages": [AIMessage(content=system_content)]
-            }
+            context_text = "\n".join(doc.page_content for doc in results)
+            writer(f"[RetrieverNode] 检索到 {len(results)} 条相关文档\n")
 
+            if self.prompt_engine:
+                try:
+                    context_text = self.prompt_engine.render("rag/retrieval_results.txt", {
+                        "context": context_text
+                    })
+                    writer("[RetrieverNode] 已使用提示词模板格式化检索结果\n")
+                except Exception as e:
+                    writer(f"[RetrieverNode] 模板渲染失败，使用默认格式：{e}\n")
+                    context_text = f"以下是相关参考资料，请结合这些资料回答用户问题：\n{context_text}"
+            else:
+                context_text = f"以下是相关参考资料，请结合这些资料回答用户问题：\n{context_text}"
+
+            return {"context": context_text}
         else:
-            writer("[RetrieverNode] 未检索到相关文档，将提示 LLM 使用自身知识\n")
-            return {}
+            writer("[RetrieverNode] 未检索到相关文档\n")
+            if self.prompt_engine:
+                try:
+                    context_text = self.prompt_engine.render("rag/no_results.txt")
+                    return {"context": context_text}
+                except Exception as e:
+                    writer(f"[RetrieverNode] 无结果模板渲染失败：{e}\n")
+            return {"context": ""}

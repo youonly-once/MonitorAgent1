@@ -27,7 +27,21 @@ def get_llm(settings):
     os.environ.pop('https_proxy', None)
 
     return ChatTongyi(
-        model="glm-5.2",
+        model="kimi-k2.7-code",
         api_key=settings.dashscope_api_key,
         streaming=True
     )
+def get_llm_with_tools( settings, mcp_tools):
+    """
+    创建已绑定 MCP 工具的 ChatTongyi 实例。
+
+    Args:
+        settings: 应用配置对象，需提供 dashscope_api_key。
+        mcp_tools: MCP 工具对象列表。
+
+    Returns:
+        ChatTongyi: 已绑定工具的模型实例。
+    """
+    llm = get_llm(settings)
+
+    return llm.bind_tools(mcp_tools)

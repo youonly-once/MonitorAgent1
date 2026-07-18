@@ -8,27 +8,11 @@ LLM 容器模块。
 from dependency_injector import containers, providers
 from langchain_community.chat_models import ChatTongyi
 
-from llm.tongyi_llm import get_llm
+from llm.tongyi_llm import get_llm, get_llm_with_tools
+from prompts.engine import load_prompt_template_engine
 
 
-def get_llm_with_tools( settings, mcp_tools):
-    """
-    创建已绑定 MCP 工具的 ChatTongyi 实例。
 
-    Args:
-        settings: 应用配置对象，需提供 dashscope_api_key。
-        mcp_tools: MCP 工具对象列表。
-
-    Returns:
-        ChatTongyi: 已绑定工具的模型实例。
-    """
-    llm = ChatTongyi(
-        model="glm-5.2",
-        api_key=settings.dashscope_api_key,
-        streaming=True
-    )
-
-    return llm.bind_tools(mcp_tools)
 
 class LLMContainer(containers.DeclarativeContainer):
     """
@@ -54,4 +38,9 @@ class LLMContainer(containers.DeclarativeContainer):
         get_llm_with_tools,
         settings=settings,
         mcp_tools=mcp_tools
+    )
+
+    prompt_engine = providers.Singleton(
+        load_prompt_template_engine,
+        settings=settings
     )

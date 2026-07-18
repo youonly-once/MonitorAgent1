@@ -1,0 +1,1 @@
+请确认是否执行工具：{tool_name}({tool_args})

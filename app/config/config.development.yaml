@@ -44,3 +44,7 @@ CHROMA_COLLECTION_NAME: iot_agent_docs
 
 # 日志
 LOG_LEVEL: DEBUG
+
+# 提示词模板配置
+PROMPT_TEMPLATE_DIR: prompts
+AGENT_NAME: IoT Agent

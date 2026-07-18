@@ -27,6 +27,7 @@ class AgentContainer(containers.DeclarativeContainer):
     checkpointer = providers.Dependency()
     llm_with_tools = providers.Dependency()
     retriever = providers.Dependency()
+    prompt_engine = providers.Dependency()
 
     graph = providers.Singleton(
         create_event_graph,
@@ -34,6 +35,7 @@ class AgentContainer(containers.DeclarativeContainer):
         checkpointer=checkpointer,
         llm_with_tools=llm_with_tools,
         retriever=retriever,
+        prompt_engine=prompt_engine,
     )
 
     agent_service = providers.Factory(

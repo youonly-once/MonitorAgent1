@@ -80,6 +80,9 @@ class Settings(BaseSettings):
     # Chroma 向量数据库
     CHROMA_PERSIST_DIRECTORY: str = "./data/chroma"
     CHROMA_COLLECTION_NAME: str = "iot_agent_docs"
+    # 提示词模板
+    PROMPT_TEMPLATE_DIR: str = "app/prompts"
+    AGENT_NAME: str = "IoT Agent"
 
 def load_settings() -> Settings:
     """

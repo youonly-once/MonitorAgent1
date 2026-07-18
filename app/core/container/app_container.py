@@ -58,4 +58,5 @@ class AppContainer(containers.DeclarativeContainer):
         checkpointer=db_container.checkpointer,
         llm_with_tools=llm_container.llm_with_tools,
         retriever=rag_container.retriever,
+        prompt_engine=llm_container.prompt_engine,
     )
