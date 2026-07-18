@@ -82,10 +82,11 @@ async function handleResume(approved: boolean) {
   const pending = [...messages.value].reverse().find((m) => m.pendingApproval)
   if (!pending) return
 
+  const prevContent = pending.content
   pending.pendingApproval = false
-  pending.content = approved
-    ? `已批准执行：${pending.toolName}`
-    : `已拒绝执行：${pending.toolName}`
+  pending.content = prevContent + '\n\n' + (approved
+    ? `✅ 已批准执行：${pending.toolName}`
+    : `❌ 已拒绝执行：${pending.toolName}`)
 
   // 新建一条系统消息
   messages.value.push({

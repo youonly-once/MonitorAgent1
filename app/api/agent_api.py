@@ -73,7 +73,7 @@ async def chat_stream(msg: str,
     return await service.agent_stream_messages("1",msg)
 
 
-@router.get("/resume", response_model=str)
+@router.get("/resume")
 @inject
 async def resume(approved:bool,user_id:str = '1',
     service=Provide[
@@ -103,4 +103,4 @@ async def resume(approved:bool,user_id:str = '1',
         config,
         stream_mode=["messages", "custom"]
     )
-    return await service.agent_stream_output(result)
+    return await service.agent_stream_output(result, user_id)

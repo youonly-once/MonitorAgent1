@@ -119,9 +119,9 @@ class AgentService:
             config=config,
             stream_mode=["messages", "custom"]
         )
-        return await self.agent_stream_output(stream)
+        return await self.agent_stream_output(stream, user_id)
 
-    async def agent_stream_output(self,stream):
+    async def agent_stream_output(self, stream, thread_id: str = "1"):
         """
         将 LangGraph 的多模式 astream 异步迭代器包装为 FastAPI StreamingResponse。
 
@@ -134,13 +134,14 @@ class AgentService:
 
         Args:
             stream: LangGraph astream 返回的异步流（stream_mode=["messages", "custom"]）。
+            thread_id: 线程 ID，用于流结束后检查中断状态。
 
         Returns:
             StreamingResponse: SSE 格式的流式响应。
         """
         config = {
             "configurable": {
-                "thread_id": "1"
+                "thread_id": thread_id
             }
         }
 

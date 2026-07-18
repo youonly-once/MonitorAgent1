@@ -34,19 +34,18 @@ class ToolExecutorNode:
         """
         执行工具调用。
 
-        从最后一条 AIMessage 的 tool_calls 中读取待执行的工具调用，
+        从 state["tool_calls"] 读取经用户批准的工具调用列表，
         逐个执行；捕获异常并通过 stream writer 推送错误信息。
 
         Args:
-            state: 当前图状态，需包含 messages 列表，最后一条为含 tool_calls 的 AIMessage。
+            state: 当前图状态，需包含 tool_calls（经批准的工具列表）和 messages。
 
         Returns:
             dict: 包含 messages 键的状态更新片段，值为工具执行结果 ToolMessage 列表。
         """
         writer = get_stream_writer()
-        last_message = state["messages"][-1]
-        tool_calls = last_message.tool_calls or []
-        writer(f"[ToolExecutorNode] 收到 {len(tool_calls)} 个工具调用\n")
+        tool_calls = state.get("tool_calls", []) or []
+        writer(f"[ToolExecutorNode] 收到 {len(tool_calls)} 个经批准的工具调用\n")
 
         results = []
         for idx, tc in enumerate(tool_calls, 1):

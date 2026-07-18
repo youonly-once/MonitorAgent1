@@ -31,19 +31,3 @@ def get_llm(settings):
         api_key=settings.dashscope_api_key,
         streaming=True
     )
-def get_llm_with_tools(settings,tools:list):
-    """
-    创建已绑定 MCP 工具的 LLM 实例。
-
-    先调用 get_llm 获取基础模型，再通过 bind_tools 将工具列表附加到模型上，
-    使模型具备工具调用（function calling）能力。
-
-    Args:
-        settings: 应用配置对象。
-        tools: MCP 工具对象列表。
-
-    Returns:
-        ChatTongyi: 已绑定工具的模型实例。
-    """
-    llm  = get_llm(settings)
-    return llm.bind_tools(tools)

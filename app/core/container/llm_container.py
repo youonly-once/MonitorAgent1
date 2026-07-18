@@ -8,7 +8,7 @@ LLM 容器模块。
 from dependency_injector import containers, providers
 from langchain_community.chat_models import ChatTongyi
 
-from llm.tongyi_llm import get_llm, get_llm_with_tools
+from llm.tongyi_llm import get_llm
 
 
 def get_llm_with_tools( settings, mcp_tools):
@@ -23,7 +23,7 @@ def get_llm_with_tools( settings, mcp_tools):
         ChatTongyi: 已绑定工具的模型实例。
     """
     llm = ChatTongyi(
-        model="deepseek-v4-flash",
+        model="glm-5.2",
         api_key=settings.dashscope_api_key,
         streaming=True
     )

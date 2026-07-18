@@ -36,15 +36,15 @@ watch(
       </div>
 
       <template v-for="m in messages" :key="m.id">
+        <!-- 待确认时：先显示已输出的消息内容，再显示确认卡片 -->
+        <MessageBubble v-if="!m.pendingApproval || m.content" :message="m" />
         <ToolApprovalCard
           v-if="m.pendingApproval"
           :tool-name="m.toolName || '未知工具'"
           :tool-args="m.toolArgs || ''"
-          :raw-text="m.content"
           @approve="$emit('approve')"
           @reject="$emit('reject')"
         />
-        <MessageBubble v-else :message="m" />
       </template>
     </div>
   </div>
