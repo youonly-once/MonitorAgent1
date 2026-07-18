@@ -202,10 +202,9 @@ class LlmNode:
         # 输出本次推理的概要信息
         if final_message.tool_calls:
             tool_names = [tc.get("name", "?") for tc in final_message.tool_calls]
-            writer(f"[LlmNode] 推理完成，产生 {len(final_message.tool_calls)} 个工具调用：{tool_names}\n")
+            writer(f"\n\n[LlmNode] 推理完成，产生 {len(final_message.tool_calls)} 个工具调用：{tool_names}\n\n")
         else:
-            content_preview = (final_message.content or "")[:100]
-            writer(f"[LlmNode] 推理完成，未触发工具调用，回复预览：{content_preview}\n")
+            writer(f"[LlmNode] 推理完成，未触发工具调用\n\n")
         return {
             "messages": [final_message]
         }
@@ -244,7 +243,7 @@ class RetrieverNode:
         writer = get_stream_writer()
         message = state["messages"][-1]
         query_preview = (message.content or "")[:80]
-        writer(f"[RetrieverNode] 开始检索，query 预览：{query_preview}\n")
+        writer(f"[RetrieverNode] 开始检索，问题 预览：{query_preview}\n")
         results = self.retriever.invoke(
             message.content
         )

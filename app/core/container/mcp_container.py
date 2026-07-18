@@ -4,10 +4,19 @@ MCP 容器模块。
 负责管理 MultiServerMCPClient 的创建与 MCP 工具列表的全局缓存。
 由于 get_tools() 为异步方法，工具列表在应用 lifespan 中初始化后
 通过 set_mcp_tools() 写入全局缓存，供后续同步 provider 读取。
+
+支持动态登录获取 token：若 MCP 服务器配置了 login_url，则在初始化
+阶段先调用登录接口获取 token，并写入该服务器的 headers 中。
 """
+
+import logging
 
 from dependency_injector import containers, providers
 from langchain_mcp_adapters.client import MultiServerMCPClient
+
+from utils.mcp_auth import login_and_get_token
+
+logger = logging.getLogger(__name__)
 
 # 缓存已初始化的 tools，避免在事件循环运行时再次调用异步方法
 _mcp_tools_cache = None
@@ -31,11 +40,48 @@ def create_mcp_client(settings):
         name: {
             "url": server.url,
             "transport": server.transport,
-            "headers": server.headers,
+            "headers": dict(server.headers),
         }
         for name, server in settings.mcp_servers.items()
     }
     return MultiServerMCPClient(servers)
+
+
+async def initialize_mcp_auth(settings) -> None:
+    """
+    为配置了登录信息的 MCP 服务器动态获取 token 并写入 headers。
+
+    遍历 settings.mcp_servers，对配置了 login_url、login_username、
+    login_password 的服务器，调用登录接口获取 JWT token，并将 token
+    写入该服务器的 headers 中（header 名称由 login_token_header 指定）。
+
+    Args:
+        settings: 应用配置对象，含 mcp_servers 字典。
+    """
+    for name, server in settings.mcp_servers.items():
+        if not server.login_url:
+            continue
+        if not server.login_username or not server.login_password:
+            logger.warning(
+                "MCP 服务器 '%s' 配置了 login_url 但缺少用户名或密码，跳过登录",
+                name,
+            )
+            continue
+
+        logger.info("正在为 MCP 服务器 '%s' 执行登录获取 token...", name)
+        try:
+            token = await login_and_get_token(
+                login_url=server.login_url,
+                username=server.login_username,
+                password=server.login_password,
+                aes_key=server.login_aes_key,
+                token_header=server.login_token_header,
+            )
+            server.headers[server.login_token_header] = token
+            logger.info("MCP 服务器 '%s' 登录成功，token 已写入 headers", name)
+        except Exception as e:
+            logger.error("MCP 服务器 '%s' 登录失败: %s", name, e)
+            raise
 
 
 def set_mcp_tools(tools):

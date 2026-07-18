@@ -39,10 +39,13 @@ async def lifespan(app: FastAPI):
     )
     app.state.container = app_container
 
-    # 在 lifespan 中异步初始化 MCP tools 并缓存
+    settings = app_container.config_container.settings()
+
+    from core.container.mcp_container import initialize_mcp_auth, set_mcp_tools
+    await initialize_mcp_auth(settings)
+
     client = app_container.mcp_container.mcp_client()
     tools = await client.get_tools()
-    from core.container.mcp_container import set_mcp_tools
     set_mcp_tools(tools)
 
     #await app_container.db_container.async_startup()

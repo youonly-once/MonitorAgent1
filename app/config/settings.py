@@ -21,10 +21,20 @@ class MCPServerConfig(BaseModel):
         url: MCP 服务器的 HTTP/Streamable HTTP 端点地址。
         transport: 传输协议，默认为 "streamable_http"。
         headers: 请求头字典，用于身份验证等场景。
+        login_url: 登录接口 URL（可选，配置后将动态获取 token 写入 headers）。
+        login_username: 登录用户名（login_url 配置后必填）。
+        login_password: 登录密码明文（login_url 配置后必填，将使用 AES 加密后传输）。
+        login_token_header: token 在响应和请求头中的名称，默认为 "sx-jwt"。
+        login_aes_key: AES ECB 加密密钥，默认为 "Xis8sOSo389sjS90"。
     """
     url: str
     transport: str = "streamable_http"
-    headers: dict[str, str]
+    headers: dict[str, str] = {}
+    login_url: str | None = None
+    login_username: str | None = None
+    login_password: str | None = None
+    login_token_header: str = "sx-jwt"
+    login_aes_key: str = "Xis8sOSo389sjS90"
 
 class Settings(BaseSettings):
     """
