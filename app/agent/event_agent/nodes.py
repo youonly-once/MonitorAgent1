@@ -4,9 +4,7 @@ Event Agent 的图节点实现模块。
 包含 LlmNode（大模型推理节点）和 ConfirmNode（用户确认中断节点）。
 所有节点均遵循 LangGraph 节点协议：接收 state 字典，返回更新后的 state 片段。
 """
-from langchain_milvus import Milvus
-from langchain_community.embeddings import DashScopeEmbeddings
-from langchain_core.messages import HumanMessage, message_chunk_to_message, AIMessage, ToolMessage, SystemMessage, \
+from langchain_core.messages import message_chunk_to_message, AIMessage, ToolMessage, SystemMessage, \
     BaseMessage
 from langgraph.config import get_stream_writer
 from langgraph.types import interrupt
@@ -242,7 +240,7 @@ class LlmNode:
             tool_names = [tc.get("name", "?") for tc in final_message.tool_calls]
             writer(f"\n\n[{type(self).__name__}] 推理完成，产生 {len(final_message.tool_calls)} 个工具调用：{tool_names}\n\n")
         else:
-            writer(f"[{type(self).__name__}] 推理完成，未触发工具调用。\n")
+            writer(f"\n\n[{type(self).__name__}] 推理完成，未触发工具调用。\n")
         if final_message.usage_metadata:
             metadata = final_message.usage_metadata
             writer(f"[{type(self).__name__}] input={metadata.get('input_tokens', 0)}, "

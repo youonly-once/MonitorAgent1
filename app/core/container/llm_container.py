@@ -6,12 +6,9 @@ LLM 容器模块。
 """
 
 from dependency_injector import containers, providers
-from langchain_community.chat_models import ChatTongyi
 
 from llm.tongyi_llm import get_llm, get_llm_with_tools
 from prompts.engine import load_prompt_template_engine
-
-
 
 
 class LLMContainer(containers.DeclarativeContainer):

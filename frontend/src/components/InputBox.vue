@@ -30,10 +30,10 @@ function onKeydown(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="border-t border-console-border bg-console-panel/60 px-4 py-3 backdrop-blur">
+  <div class="border-t border-console-border bg-console-panel/80 px-4 py-3 backdrop-blur">
     <div class="mx-auto max-w-[760px]">
       <div
-        class="flex items-end gap-2 rounded border border-console-border bg-console-bg/80 px-3 py-2 transition focus-within:border-signal-amber/60 focus-within:shadow-[0_0_18px_rgba(255,176,0,0.12)]"
+        class="flex items-end gap-2 rounded border border-console-border bg-white px-3 py-2 transition focus-within:border-signal-amber/60 focus-within:shadow-[0_0_18px_rgba(217,119,6,0.12)]"
       >
         <!-- 终端提示符 -->
         <span class="select-none pb-1.5 font-mono text-sm text-signal-amber">&gt;</span>
@@ -43,14 +43,14 @@ function onKeydown(e: KeyboardEvent) {
           rows="1"
           :disabled="disabled"
           placeholder="输入消息，Enter 发送，Shift+Enter 换行"
-          class="max-h-40 min-h-[1.5rem] flex-1 resize-none bg-transparent py-1 font-mono text-sm text-gray-100 placeholder:text-console-muted/70 focus:outline-none disabled:opacity-50"
+          class="max-h-40 min-h-[1.5rem] flex-1 resize-none bg-transparent py-1 font-mono text-sm text-gray-800 placeholder:text-console-muted/70 focus:outline-none disabled:opacity-50"
           @keydown="onKeydown"
         />
 
         <button
           type="button"
           :disabled="!canSend"
-          class="border border-signal-amber/60 bg-signal-amber/10 px-4 py-1.5 font-mono text-xs tracking-wider text-signal-amber transition hover:bg-signal-amber/25 hover:shadow-[0_0_16px_rgba(255,176,0,0.35)] disabled:cursor-not-allowed disabled:border-console-border disabled:bg-transparent disabled:text-console-muted"
+          class="border border-signal-amber/60 bg-signal-amber/10 px-4 py-1.5 font-mono text-xs tracking-wider text-signal-amber transition hover:bg-signal-amber/25 hover:shadow-[0_0_16px_rgba(217,119,6,0.25)] disabled:cursor-not-allowed disabled:border-console-border disabled:bg-transparent disabled:text-console-muted"
           @click="submit"
         >
           [ SEND ]

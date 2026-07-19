@@ -5,7 +5,7 @@
 @tailwind utilities;
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 }
 
 html,
@@ -16,48 +16,48 @@ body,
 }
 
 body {
-  background-color: #0d0f12;
-  color: #e5e7eb;
+  background-color: #f7f8fa;
+  color: #1f2937;
   font-family: 'IBM Plex Sans', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* 工业扫描线背景纹理 */
+/* 浅色扫描线纹理（极淡，仅作质感） */
 .scanlines {
   background-image:
-    linear-gradient(rgba(255, 176, 0, 0.025) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 176, 0, 0.012) 1px, transparent 1px);
+    linear-gradient(rgba(217, 119, 6, 0.018) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(217, 119, 6, 0.009) 1px, transparent 1px);
   background-size: 100% 4px, 4px 100%;
 }
 
-/* 自定义滚动条 - 终端感 */
+/* 自定义滚动条 - 浅色 */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: #0d0f12;
+  background: #f7f8fa;
 }
 ::-webkit-scrollbar-thumb {
-  background: #2a2f38;
+  background: #d1d5db;
   border-radius: 2px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #3a4150;
+  background: #9ca3af;
 }
 
 /* 选中文字配色 */
 ::selection {
-  background: rgba(255, 176, 0, 0.25);
-  color: #fff;
+  background: rgba(217, 119, 6, 0.2);
+  color: #1f2937;
 }
 
 /* 终端光标方块 */
 .terminal-cursor::after {
   content: '▋';
   margin-left: 2px;
-  color: #ffb000;
+  color: #d97706;
   animation: cursor-blink 1s step-end infinite;
 }
 

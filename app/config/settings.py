@@ -84,6 +84,22 @@ class Settings(BaseSettings):
     # 提示词模板
     PROMPT_TEMPLATE_DIR: str = "app/prompts"
     AGENT_NAME: str = "IoT Agent"
+    # JWT 认证
+    SECRET_KEY: str = "change-me-in-production-please-use-a-strong-random-key"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 120
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    JWT_ALGORITHM: str = "HS256"
+    # 用户库（独立于 checkpointer）
+    AUTH_DB_TYPE: str = "sqlite"
+    AUTH_DB_PATH: str = "./data/auth.db"
+    AUTH_DB_HOST: str = "localhost"
+    AUTH_DB_PORT: int = 5432
+    AUTH_DB_USER: str = "postgres"
+    AUTH_DB_PASSWORD: str = ""
+    AUTH_DB_NAME: str = "iot_auth"
+    # 初始管理员
+    INIT_ADMIN_USERNAME: str = "admin"
+    INIT_ADMIN_PASSWORD: str = "admin123"
 
 def load_settings() -> Settings:
     """

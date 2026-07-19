@@ -27,7 +27,7 @@ const busy = defineModel<boolean>('busy', { default: false })
 <template>
   <div class="flex w-full animate-card-in justify-center">
     <div
-      class="scanlines w-full max-w-[92%] rounded border border-signal-amber/60 bg-console-panel/90 px-4 py-3 shadow-[0_0_24px_rgba(255,176,0,0.08)] sm:max-w-[80%]"
+      class="scanlines w-full max-w-[92%] rounded border border-signal-amber/60 bg-console-panel/95 px-4 py-3 shadow-[0_0_24px_rgba(217,119,6,0.1)] sm:max-w-[80%]"
     >
       <!-- 头部 -->
       <div class="mb-2 flex items-center justify-between">
@@ -49,7 +49,7 @@ const busy = defineModel<boolean>('busy', { default: false })
       <!-- 参数 -->
       <div class="mb-3">
         <div class="mb-1 font-mono text-[10px] text-console-muted">args:</div>
-        <pre class="overflow-x-auto rounded border border-console-border bg-console-bg/80 p-2.5 font-mono text-xs text-signal-cyan">{{ prettyArgs }}</pre>
+        <pre class="overflow-x-auto rounded border border-console-border bg-gray-50 p-2.5 font-mono text-xs text-signal-cyan">{{ prettyArgs }}</pre>
       </div>
 
       <!-- 原始提示（可折叠） -->
@@ -65,7 +65,7 @@ const busy = defineModel<boolean>('busy', { default: false })
         <button
           type="button"
           :disabled="busy"
-          class="flex-1 border border-signal-ok/60 bg-signal-ok/10 px-3 py-1.5 font-mono text-xs tracking-wider text-signal-ok transition hover:bg-signal-ok/25 hover:shadow-[0_0_16px_rgba(123,216,143,0.3)] disabled:opacity-40"
+          class="flex-1 border border-signal-ok/60 bg-signal-ok/10 px-3 py-1.5 font-mono text-xs tracking-wider text-signal-ok transition hover:bg-signal-ok/20 hover:shadow-[0_0_16px_rgba(22,163,74,0.25)] disabled:opacity-40"
           @click="emit('approve')"
         >
           [ APPROVE ]
@@ -73,7 +73,7 @@ const busy = defineModel<boolean>('busy', { default: false })
         <button
           type="button"
           :disabled="busy"
-          class="flex-1 border border-signal-err/60 bg-signal-err/10 px-3 py-1.5 font-mono text-xs tracking-wider text-signal-err transition hover:bg-signal-err/25 hover:shadow-[0_0_16px_rgba(255,95,86,0.3)] disabled:opacity-40"
+          class="flex-1 border border-signal-err/60 bg-signal-err/10 px-3 py-1.5 font-mono text-xs tracking-wider text-signal-err transition hover:bg-signal-err/20 hover:shadow-[0_0_16px_rgba(220,38,38,0.25)] disabled:opacity-40"
           @click="emit('reject')"
         >
           [ REJECT ]

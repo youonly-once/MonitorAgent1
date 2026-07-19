@@ -8,6 +8,7 @@
 from dependency_injector import containers, providers
 
 from core.container.agent_container import AgentContainer
+from core.container.auth_container import AuthContainer
 from core.container.config_container import ConfigContainer
 from core.container.db_container import DbContainer
 from core.container.llm_container import LLMContainer
@@ -33,6 +34,11 @@ class AppContainer(containers.DeclarativeContainer):
 
     db_container = providers.Container(
         DbContainer,
+        settings=config_container.settings
+    )
+
+    auth_container = providers.Container(
+        AuthContainer,
         settings=config_container.settings
     )
 

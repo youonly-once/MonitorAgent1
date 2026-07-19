@@ -6,8 +6,8 @@
 
 import os
 
-from langchain_community.chat_models import ChatTongyi
-from langchain_openai import ChatOpenAI
+
+
 
 
 def get_llm(settings):
@@ -26,7 +26,7 @@ def get_llm(settings):
     os.environ.pop('HTTPS_PROXY', None)
     os.environ.pop('http_proxy', None)
     os.environ.pop('https_proxy', None)
-
+    from langchain_openai import ChatOpenAI
     return ChatOpenAI(
         model="kimi-k2.7-code",
         api_key=settings.dashscope_api_key,

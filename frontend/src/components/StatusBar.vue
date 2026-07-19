@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useRouter } from 'vue-router'
 import type { ConnStatus } from '@/types/message'
+import { useAuth } from '@/stores/auth'
 
 const props = defineProps<{
   status: ConnStatus
   threadId: string
 }>()
+
+const router = useRouter()
+const { state, logout } = useAuth()
 
 const dotColor = computed(() => {
   switch (props.status) {
@@ -32,6 +37,11 @@ const statusText = computed(() => {
       return 'AGENT ONLINE'
   }
 })
+
+async function handleLogout() {
+  await logout()
+  router.push('/login')
+}
 </script>
 
 <template>
@@ -52,6 +62,48 @@ const statusText = computed(() => {
     <div class="flex items-center gap-3 font-mono text-[10px] text-console-muted">
       <span class="hidden sm:inline">THREAD:</span>
       <span class="text-signal-cyan">{{ threadId }}</span>
+      <span class="mx-1 text-console-border">|</span>
+      <span class="hidden sm:inline text-signal-ok">{{ state.user?.username }}</span>
+      <span class="hidden sm:inline text-console-muted">({{ state.user?.role }})</span>
+      <button
+        class="logout-btn"
+        @click="handleLogout"
+        title="退出登录"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+          <polyline points="16 17 21 12 16 7"/>
+          <line x1="21" y1="12" x2="9" y2="12"/>
+        </svg>
+      </button>
     </div>
   </header>
 </template>
+
+<style scoped>
+.logout-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: #6b7280;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.logout-btn:hover {
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.3);
+  background: rgba(248, 113, 113, 0.1);
+}
+
+.logout-btn svg {
+  width: 14px;
+  height: 14px;
+}
+</style>

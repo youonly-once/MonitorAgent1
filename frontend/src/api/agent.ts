@@ -3,6 +3,7 @@
 // 因此不用 EventSource，改用 fetch + ReadableStream 手动解析。
 
 import type { ParsedInterrupt } from '@/types/message'
+import { getAccessToken } from '@/stores/auth'
 
 const DONE_MARKER = 'data: [DONE]'
 
@@ -35,10 +36,10 @@ export async function streamChat(msg: string, cb: StreamCallbacks, signal?: Abor
 
 /**
  * 恢复中断流程。
- * 调用 GET /agent/resume?approved=true|false&user_id=1
+ * 调用 GET /agent/resume?approved=true|false
  */
-export async function resumeChat(approved: boolean, userId = '1', cb: StreamCallbacks, signal?: AbortSignal): Promise<void> {
-  const url = `/agent/resume?approved=${approved}&user_id=${encodeURIComponent(userId)}`
+export async function resumeChat(approved: boolean, cb: StreamCallbacks, signal?: AbortSignal): Promise<void> {
+  const url = `/agent/resume?approved=${approved}`
   await runSseStream(url, cb, signal)
 }
 
@@ -53,7 +54,22 @@ export async function resumeChat(approved: boolean, userId = '1', cb: StreamCall
  */
 async function runSseStream(url: string, cb: StreamCallbacks, signal?: AbortSignal): Promise<void> {
   try {
-    const resp = await fetch(url, { method: 'GET', signal })
+    const token = await getAccessToken()
+    const headers: Record<string, string> = {}
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`
+    }
+
+    const resp = await fetch(url, {
+      method: 'GET',
+      headers,
+      signal,
+    })
+
+    if (resp.status === 401) {
+      cb.onError?.(new Error('未登录或登录已过期，请重新登录'))
+      return
+    }
     if (!resp.ok || !resp.body) {
       throw new Error(`HTTP ${resp.status}`)
     }

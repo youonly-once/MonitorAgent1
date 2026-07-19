@@ -1,14 +1,18 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { reactive, computed, ref } from 'vue'
 import InputBox from '@/components/InputBox.vue'
 import MessageList from '@/components/MessageList.vue'
 import StatusBar from '@/components/StatusBar.vue'
 import { parseInterrupt, resumeChat, streamChat } from '@/api/agent'
+import { useAuth } from '@/stores/auth'
 import type { ChatMessage, ConnStatus } from '@/types/message'
+
+const { state } = useAuth()
 
 const messages = ref<ChatMessage[]>([])
 const status = ref<ConnStatus>('idle')
-const threadId = '1'
+
+const threadId = computed(() => state.user?.id?.slice(0, 8) || '?')
 
 let abortCtrl: AbortController | null = null
 
@@ -109,7 +113,6 @@ async function handleResume(approved: boolean) {
 
   await resumeChat(
     approved,
-    threadId,
     {
       onChunk: (chunk) => {
         aiMsg.content += chunk

@@ -9,19 +9,19 @@ export default {
     },
     extend: {
       colors: {
-        // 工业终端调色板
+        // 白色主题调色板
         console: {
-          bg: "#0d0f12",        // 主背景 深炭灰
-          panel: "#1a1d23",     // 卡片层
-          border: "#2a2f38",    // 描边
-          muted: "#6b7280",     // 次要文本
+          bg: "#f7f8fa",        // 主背景 浅灰白
+          panel: "#ffffff",     // 卡片层 纯白
+          border: "#e5e7eb",    // 描边 浅灰
+          muted: "#6b7280",     // 次要文本 中灰
         },
         signal: {
-          amber: "#ffb000",     // AI / 高亮 霓虹琥珀
-          cyan: "#4dd0e1",      // 用户 / 链接 信号青
-          ok: "#7bd88f",        // 成功
-          warn: "#ffb000",      // 警告
-          err: "#ff5f56",       // 错误
+          amber: "#d97706",     // AI / 高亮 琥珀
+          cyan: "#0891b2",      // 用户 / 链接 青
+          ok: "#16a34a",        // 成功 绿
+          warn: "#d97706",      // 警告 琥珀
+          err: "#dc2626",       // 错误 红
         },
       },
       fontFamily: {
