@@ -1,24 +1,74 @@
 <script setup lang="ts">
-import { reactive, computed, ref } from 'vue'
+import { reactive, computed, ref, watch, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import InputBox from '@/components/InputBox.vue'
 import MessageList from '@/components/MessageList.vue'
 import StatusBar from '@/components/StatusBar.vue'
 import { parseInterrupt, resumeChat, streamChat } from '@/api/agent'
+import { getThreadMessages } from '@/api/threads'
+import { useThreads } from '@/composables/useThreads'
 import { useAuth } from '@/stores/auth'
 import type { ChatMessage, ConnStatus } from '@/types/message'
 
+const route = useRoute()
+const router = useRouter()
 const { state } = useAuth()
+const { prependThread } = useThreads()
 
 const messages = ref<ChatMessage[]>([])
 const status = ref<ConnStatus>('idle')
+const loadingHistory = ref(false)
 
-const threadId = computed(() => state.user?.id?.slice(0, 8) || '?')
+// 当前会话 ID（从路由参数取）
+const threadId = computed(() => route.params.threadId as string | undefined)
 
 let abortCtrl: AbortController | null = null
 
 function genId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 }
+
+/** 路由变化时加载历史会话消息 */
+async function loadHistory(tid: string) {
+  loadingHistory.value = true
+  status.value = 'idle'
+  messages.value = []
+  abortCtrl = null
+  try {
+    const history = await getThreadMessages(tid)
+    messages.value = history
+  } catch (err) {
+    console.error('加载历史消息失败：', err)
+  } finally {
+    loadingHistory.value = false
+  }
+}
+
+onMounted(() => {
+  if (threadId.value) {
+    loadHistory(threadId.value)
+  }
+})
+
+// 监听路由参数变化（侧边栏切换会话时）
+watch(
+  () => route.params.threadId,
+  (newTid, oldTid) => {
+    if (newTid === oldTid) return
+    // 取消正在进行的流
+    if (abortCtrl) {
+      abortCtrl.abort()
+      abortCtrl = null
+    }
+    if (newTid) {
+      loadHistory(newTid as string)
+    } else {
+      // 进入新会话页：清空消息
+      messages.value = []
+      status.value = 'idle'
+    }
+  },
+)
 
 /** 发送一条新消息 */
 async function handleSend(text: string) {
@@ -49,10 +99,13 @@ async function handleSend(text: string) {
       onChunk: (chunk) => {
         aiMsg.content += chunk
       },
+      onThreadCreated: (thread) => {
+        // 新会话首次创建后：替换 URL（不留浏览历史）+ 通知 sidebar
+        router.replace({ name: 'chat-thread', params: { threadId: thread.id } })
+        prependThread(thread)
+      },
       onInterrupt: (rawText) => {
-        // 流提前结束且未收到 [DONE] → 中断
         aiMsg.streaming = false
-        // 把 AI 占位消息的空内容清掉，改为中断卡片
         const parsed = parseInterrupt(rawText || aiMsg.content)
         aiMsg.content = rawText || aiMsg.content
         aiMsg.pendingApproval = true
@@ -62,7 +115,6 @@ async function handleSend(text: string) {
       },
       onDone: () => {
         aiMsg.streaming = false
-        // 若没有实际内容，则移除占位
         if (!aiMsg.content) {
           const idx = messages.value.indexOf(aiMsg)
           if (idx !== -1) messages.value.splice(idx, 1)
@@ -77,14 +129,18 @@ async function handleSend(text: string) {
       },
     },
     abortCtrl.signal,
+    threadId.value,
   )
 }
 
 /** 用户点击批准 / 拒绝 */
 async function handleResume(approved: boolean) {
-  // 找到最后一个 pendingApproval 的消息，标记为已处理
   const pending = [...messages.value].reverse().find((m) => m.pendingApproval)
   if (!pending) return
+  if (!threadId.value) {
+    console.error('恢复流程需要 thread_id')
+    return
+  }
 
   const prevContent = pending.content
   pending.pendingApproval = false
@@ -92,14 +148,12 @@ async function handleResume(approved: boolean) {
     ? `✅ 已批准执行：${pending.toolName}`
     : `❌ 已拒绝执行：${pending.toolName}`)
 
-  // 新建一条系统消息
   messages.value.push({
     id: genId(),
     role: 'system',
     content: approved ? '→ RESUMING WITH APPROVAL' : '→ RESUMING WITH REJECTION',
   })
 
-  // 占位 AI 消息（reactive 包装，保证流式追加触发重绘）
   const aiMsg = reactive<ChatMessage>({
     id: genId(),
     role: 'ai',
@@ -142,18 +196,20 @@ async function handleResume(approved: boolean) {
       },
     },
     abortCtrl.signal,
+    threadId.value,
   )
 }
 </script>
 
 <template>
   <div class="flex h-full flex-col bg-console-bg">
-    <StatusBar :status="status" :thread-id="threadId" />
+    <StatusBar :status="status" />
     <MessageList
       :messages="messages"
+      :loading-history="loadingHistory"
       @approve="handleResume(true)"
       @reject="handleResume(false)"
     />
-    <InputBox :disabled="status === 'streaming' || status === 'awaiting-approval'" @send="handleSend" />
+    <InputBox :disabled="status === 'streaming' || status === 'awaiting-approval' || loadingHistory" @send="handleSend" />
   </div>
 </template>

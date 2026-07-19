@@ -8,8 +8,8 @@
 from dependency_injector import containers, providers
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from auth.database import create_auth_engine
-from auth.service import AuthService
+from db.database_engine import create_auth_engine
+from modules.auth.auth_service import AuthService
 
 
 def _create_auth_service(session_factory, settings) -> AuthService:

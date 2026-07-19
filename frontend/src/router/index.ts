@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import ChatLayout from '@/pages/ChatLayout.vue'
 import ChatPage from '@/pages/ChatPage.vue'
 import LoginPage from '@/pages/LoginPage.vue'
 import { useAuth } from '@/stores/auth'
@@ -11,10 +12,26 @@ const routes = [
     meta: { requiresAuth: false },
   },
   {
-    path: '/',
-    name: 'chat',
-    component: ChatPage,
+    path: '/chat',
+    component: ChatLayout,
     meta: { requiresAuth: true },
+    children: [
+      {
+        path: '',
+        name: 'chat-new',
+        component: ChatPage,
+      },
+      {
+        path: ':threadId',
+        name: 'chat-thread',
+        component: ChatPage,
+      },
+    ],
+  },
+  // 兼容旧路径：根路径重定向到 /chat
+  {
+    path: '/',
+    redirect: '/chat',
   },
 ]
 
@@ -30,7 +47,7 @@ router.beforeEach((to, _from, next) => {
   if (requiresAuth && !state.isAuthenticated) {
     next({ name: 'login' })
   } else if (to.name === 'login' && state.isAuthenticated) {
-    next({ name: 'chat' })
+    next({ name: 'chat-new' })
   } else {
     next()
   }

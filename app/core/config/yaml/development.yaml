@@ -1,0 +1,78 @@
+# 大模型
+dashscope_api_key: sk-98220bde55ee41b091cbe5ee20db520c
+
+
+# MCP 服务
+mcp_servers:
+
+  weather:
+    url: http://127.0.0.1:8095/mcp/weather
+    transport: streamable_http
+    headers: {}
+    login_url: http://127.0.0.1:8095/login/enter
+    login_username: shuxinsheng
+    login_password: "123qweASD,."
+    enable: False
+    login_token_header: sx-jwt
+    login_aes_key: Xis8sOSo389sjS90
+# LangGraph checkpoint
+# memory: 进程内存，重启丢失（仅用于快速调试）
+# sqlite: 本地 SQLite 文件，重启不丢（推荐开发环境使用）
+# postgres: PostgreSQL，生产环境使用
+CHECKPOINTER_TYPE: sqlite
+
+SQLITE_PATH: ./data/dev.db
+
+
+# API
+API_HOST: 127.0.0.1
+API_PORT: 8000
+
+
+# 向量数据库（milvus / chroma）
+VECTOR_STORE_TYPE: chroma
+
+# Retriever 检索参数
+RETRIEVER_TOP_K: 3
+RETRIEVER_SCORE_THRESHOLD: 0.7
+
+# Milvus
+MILVUS_HOST: localhost
+MILVUS_PORT: 19530
+MILVUS_COLLECTION_NAME: iot_agent_docs
+
+# Chroma
+CHROMA_PERSIST_DIRECTORY: ./data/chroma
+CHROMA_COLLECTION_NAME: iot_agent_docs
+
+
+# 日志
+LOG_LEVEL: DEBUG
+
+# 提示词模板配置
+# 相对路径，基于 cwd（启动目录为 app/）解析
+# 实际路径：app/agent/prompts/
+PROMPT_TEMPLATE_DIR: agent/prompts
+AGENT_NAME: IoT Agent
+
+# JWT 认证
+SECRET_KEY: change-me-in-production-please-use-a-strong-random-key
+ACCESS_TOKEN_EXPIRE_MINUTES: 120
+REFRESH_TOKEN_EXPIRE_DAYS: 7
+JWT_ALGORITHM: HS256
+
+# 用户库（独立于 checkpointer）
+# AUTH_DB_TYPE 支持：sqlite / postgres / mysql
+# 切换到 postgres 时：pip install asyncpg，并填写下方 PG 连接信息
+# 切换到 mysql 时：pip install aiomysql，并填写下方 MySQL 连接信息
+AUTH_DB_TYPE: sqlite
+AUTH_DB_PATH: ./data/auth.db
+AUTH_DB_HOST: localhost
+AUTH_DB_PORT: 5432
+AUTH_DB_USER: postgres
+AUTH_DB_PASSWORD: ""
+AUTH_DB_NAME: iot_auth
+
+# 初始管理员账号（首次启动时自动创建）
+INIT_ADMIN_USERNAME: admin
+INIT_ADMIN_PASSWORD: admin123

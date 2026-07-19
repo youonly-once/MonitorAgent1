@@ -1,11 +1,16 @@
 // Agent API 封装：SSE 流式对话 + 中断恢复
-// 后端 FastAPI 返回的是裸文本流（非标准 SSE），仅末尾有 "data: [DONE]\n\n" 标记，
+// 后端 FastAPI 返回混合流：
+//   - 普通文本 chunk（裸文本，与历史兼容）
+//   - "event: thread_created\ndata: {...}\n\n"（新会话首次创建时）
+//   - "data: [DONE]\n\n" 结束标记
 // 因此不用 EventSource，改用 fetch + ReadableStream 手动解析。
 
 import type { ParsedInterrupt } from '@/types/message'
+import type { Thread } from '@/api/threads'
 import { getAccessToken } from '@/stores/auth'
 
 const DONE_MARKER = 'data: [DONE]'
+const THREAD_CREATED_PREFIX = 'event: thread_created'
 
 export interface StreamCallbacks {
   /** 收到一段文本 chunk */
@@ -16,30 +21,44 @@ export interface StreamCallbacks {
   onDone?: () => void
   /** 出错 */
   onError?: (err: Error) => void
+  /** 后端创建了新会话（ChatGPT 式惰性创建） */
+  onThreadCreated?: (thread: Thread) => void
 }
 
 /**
  * 发起流式对话。
  * 调用 GET /agent/chat-stream?msg=...
- * 后端会先逐块 yield LLM 内容，若发生 interrupt 则 yield 中断文本，
- * 最后 yield "data: [DONE]\n\n"。
  *
- * 解析策略：以 "data: [DONE]" 为结束哨兵；
- * 在出现哨兵前的所有内容都视为正常 chunk 累积。
- * 但中断文本与正常 chunk 在同一流里无法区分，依赖业务约定：
- * 后端在中断后会立即结束流（无 [DONE]），所以前端用"流提前结束且未收到 DONE"判定为中断。
+ * @param msg 用户消息
+ * @param cb 回调
+ * @param signal 可选的 AbortSignal
+ * @param threadId 可选的会话 ID；不传表示新会话，后端创建后通过 onThreadCreated 回调
  */
-export async function streamChat(msg: string, cb: StreamCallbacks, signal?: AbortSignal): Promise<void> {
-  const url = `/agent/chat-stream?msg=${encodeURIComponent(msg)}`
+export async function streamChat(
+  msg: string,
+  cb: StreamCallbacks,
+  signal?: AbortSignal,
+  threadId?: string,
+): Promise<void> {
+  const params = new URLSearchParams({ msg })
+  if (threadId) params.set('thread_id', threadId)
+  const url = `/agent/chat-stream?${params.toString()}`
   await runSseStream(url, cb, signal)
 }
 
 /**
  * 恢复中断流程。
- * 调用 GET /agent/resume?approved=true|false
+ * 调用 GET /agent/resume?approved=true|false&thread_id=...
  */
-export async function resumeChat(approved: boolean, cb: StreamCallbacks, signal?: AbortSignal): Promise<void> {
-  const url = `/agent/resume?approved=${approved}`
+export async function resumeChat(
+  approved: boolean,
+  cb: StreamCallbacks,
+  signal?: AbortSignal,
+  threadId?: string,
+): Promise<void> {
+  const params = new URLSearchParams({ approved: String(approved) })
+  if (threadId) params.set('thread_id', threadId)
+  const url = `/agent/resume?${params.toString()}`
   await runSseStream(url, cb, signal)
 }
 
@@ -47,10 +66,10 @@ export async function resumeChat(approved: boolean, cb: StreamCallbacks, signal?
  * 实际执行 SSE 流读取。
  *
  * 解析逻辑：
- * - 后端为 text/event-stream，但内容是裸文本（无 data: 前缀）
- * - 末尾会发送 "data: [DONE]\n\n" 作为结束标记
- * - 若因 interrupt 提前 return，则不会有 [DONE]，流会自然关闭
- * - 我们用 buffer 累积，逐字符判断是否命中 DONE_MARKER
+ * - 检测 "event: thread_created\ndata: {...}\n\n" 多行事件，解析后回调 onThreadCreated
+ * - 检测 "data: [DONE]" 结束标记
+ * - 其他内容作为普通 chunk 推送
+ * - 流自然结束但未收到 [DONE] → 视为中断
  */
 async function runSseStream(url: string, cb: StreamCallbacks, signal?: AbortSignal): Promise<void> {
   try {
@@ -85,6 +104,36 @@ async function runSseStream(url: string, cb: StreamCallbacks, signal?: AbortSign
       if (done) break
       buffer += decoder.decode(value, { stream: true })
 
+      // 先处理 thread_created 事件（可能跨多个 chunk 到达，需在缓冲内查找完整事件块）
+      // 完整事件块格式： "event: thread_created\ndata: {json}\n\n"
+      while (true) {
+        const evIdx = buffer.indexOf(THREAD_CREATED_PREFIX)
+        if (evIdx === -1) break
+        // 找到事件结束的空行 "\n\n"
+        const endIdx = buffer.indexOf('\n\n', evIdx)
+        if (endIdx === -1) break  // 事件还没读完，等下一轮
+
+        const eventBlock = buffer.slice(evIdx, endIdx + 2)
+        // 解析 data 行
+        const dataLineMatch = eventBlock.match(/^data: (.+)$/m)
+        if (dataLineMatch) {
+          try {
+            const thread = JSON.parse(dataLineMatch[1]) as Thread
+            cb.onThreadCreated?.(thread)
+          } catch {
+            // JSON 解析失败，忽略
+          }
+        }
+        // 从缓冲移除事件块（包括它之前的内容）
+        // 注意：事件块前可能有普通文本 chunk 还没冲刷，先冲刷
+        const before = buffer.slice(0, evIdx)
+        if (before) {
+          totalText += before
+          cb.onChunk?.(before)
+        }
+        buffer = buffer.slice(endIdx + 2)
+      }
+
       // 检测并剥离 [DONE] 标记
       const doneIdx = buffer.indexOf(DONE_MARKER)
       if (doneIdx !== -1) {
@@ -98,16 +147,20 @@ async function runSseStream(url: string, cb: StreamCallbacks, signal?: AbortSign
         break
       }
 
-      // 把 buffer 整体当作 chunk 推送（后端是裸文本流）
-      if (buffer) {
-        totalText += buffer
-        cb.onChunk?.(buffer)
-        buffer = ''
+      // 把 buffer 整体当作 chunk 推送
+      // 注意：保留 buffer 末尾的潜在不完整事件前缀，避免误推送
+      // 简单策略：若 buffer 末尾包含 "event:" 的部分前缀，保留之
+      const safeCut = findSafeCut(buffer)
+      if (safeCut > 0) {
+        const chunk = buffer.slice(0, safeCut)
+        totalText += chunk
+        cb.onChunk?.(chunk)
+        buffer = buffer.slice(safeCut)
       }
     }
 
-    // 冲刷残余
-    if (buffer) {
+    // 冲刷残余（非事件）
+    if (buffer && !buffer.startsWith(THREAD_CREATED_PREFIX)) {
       totalText += buffer
       cb.onChunk?.(buffer)
     }
@@ -115,15 +168,31 @@ async function runSseStream(url: string, cb: StreamCallbacks, signal?: AbortSign
     if (sawDone) {
       cb.onDone?.()
     } else {
-      // 流自然结束但未收到 [DONE] → 视为中断
-      // 中断时后端会把 interrupt 文本作为最后一段 yield 出来，已通过 onChunk 推送
-      // 这里把累积的全文当作中断文本回调，便于上层渲染确认卡片
       cb.onInterrupt?.(totalText)
     }
   } catch (err) {
     if ((err as Error).name === 'AbortError') return
     cb.onError?.(err as Error)
   }
+}
+
+/**
+ * 找到 buffer 中可以安全冲刷的位置。
+ * 保留末尾可能是 "event:" 前缀的部分，避免截断事件块。
+ */
+function findSafeCut(buffer: string): number {
+  // 检查 buffer 末尾是否含有 "event:" 或 "data: [DONE]" 的部分前缀，
+  // 避免截断事件块或结束标记导致解析失败。
+  const prefixes = ['event:', 'data: [DONE]']
+  for (const prefix of prefixes) {
+    for (let i = 1; i < prefix.length; i++) {
+      const tail = prefix.slice(0, i)
+      if (buffer.endsWith(tail)) {
+        return buffer.length - i
+      }
+    }
+  }
+  return buffer.length
 }
 
 /**

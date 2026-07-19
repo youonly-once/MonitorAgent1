@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 import uvicorn
 from fastapi import FastAPI
 
-
+from agent.tools.weather import get_temperature, get_humidity
 from core.container.app_container import AppContainer
 
 # 启动前创建 container
@@ -34,11 +34,17 @@ async def lifespan(app: FastAPI):
     Yields:
         None: 控制权交还给 FastAPI，开始接收请求。
     """
+    # 注意：模块字符串必须与 main.py 顶部的 import 路径保持一致（modules.xxx，不带 app. 前缀）。
+    # 项目使用 PEP 420 命名空间包（无 __init__.py），若 sys.path 同时包含项目根和 app/，
+    # "app.modules.xxx" 与 "modules.xxx" 会解析为两个不同的模块对象，
+    # 导致 wire() 把 injections 绑定到 FastAPI 实际不使用的那个模块上，
+    # @inject 的 _patched 包装虽在但 injections 为空，Provide 标记原样透传，触发 AttributeError。
     app_container.wire(
         modules=[
-            "app.api.agent_api",
-            "app.api.auth_api",
-            "app.auth.dependencies",
+            "modules.auth.auth_api",
+            "modules.auth.dependencies",
+            "modules.chat.chat_api",
+            "modules.thread.thread_api",
         ]
     )
     app.state.container = app_container
@@ -46,7 +52,7 @@ async def lifespan(app: FastAPI):
     settings = app_container.config_container.settings()
 
     # 初始化用户库表结构
-    from auth.models import AuthBase
+    from modules.auth.auth_models import AuthBase
     auth_engine = app_container.auth_container.engine()
     async with auth_engine.begin() as conn:
         await conn.run_sync(AuthBase.metadata.create_all)
@@ -60,9 +66,10 @@ async def lifespan(app: FastAPI):
 
     from core.container.mcp_container import initialize_mcp_auth, set_mcp_tools
     await initialize_mcp_auth(settings)
-
+    local_tools = [get_temperature,get_humidity]
     client = app_container.mcp_container.mcp_client()
     tools = await client.get_tools()
+    tools.extend(local_tools)
     set_mcp_tools(tools)
 
     yield
@@ -82,10 +89,12 @@ def create_app() -> FastAPI:
         debug=settings.LOG_LEVEL == "DEBUG",
         lifespan=lifespan,
     )
-    from app.api.agent_api import router as agent_router
-    from app.api.auth_api import router as auth_router
+    from modules.chat.chat_api import router as chat_router
+    from modules.auth.auth_api import router as auth_router
+    from modules.thread.thread_api import router as thread_router
     app.include_router(auth_router)
-    app.include_router(agent_router)
+    app.include_router(chat_router)
+    app.include_router(thread_router)
     return app
 
 

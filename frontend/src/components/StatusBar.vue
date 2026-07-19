@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import type { ConnStatus } from '@/types/message'
 import { useAuth } from '@/stores/auth'
 
 const props = defineProps<{
   status: ConnStatus
-  threadId: string
 }>()
 
+const route = useRoute()
 const router = useRouter()
 const { state, logout } = useAuth()
 
@@ -42,6 +42,12 @@ async function handleLogout() {
   await logout()
   router.push('/login')
 }
+
+// 显示用 thread_id（从路由参数取，无则显示 '?'）
+const threadLabel = computed(() => {
+  const tid = route.params.threadId as string | undefined
+  return tid ? tid.slice(0, 8) : '?'
+})
 </script>
 
 <template>
@@ -61,7 +67,7 @@ async function handleLogout() {
 
     <div class="flex items-center gap-3 font-mono text-[10px] text-console-muted">
       <span class="hidden sm:inline">THREAD:</span>
-      <span class="text-signal-cyan">{{ threadId }}</span>
+      <span class="text-signal-cyan">{{ threadLabel }}</span>
       <span class="mx-1 text-console-border">|</span>
       <span class="hidden sm:inline text-signal-ok">{{ state.user?.username }}</span>
       <span class="hidden sm:inline text-console-muted">({{ state.user?.role }})</span>

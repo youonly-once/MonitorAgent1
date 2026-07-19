@@ -7,8 +7,8 @@ LLM 容器模块。
 
 from dependency_injector import containers, providers
 
-from llm.tongyi_llm import get_llm, get_llm_with_tools
-from prompts.engine import load_prompt_template_engine
+from agent.llm.tongyi_llm import get_llm, get_llm_with_tools
+from agent.prompts.engine import load_prompt_template_engine
 
 
 class LLMContainer(containers.DeclarativeContainer):

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 
 const props = defineProps<{
   disabled?: boolean
@@ -10,6 +10,7 @@ const emit = defineEmits<{
 }>()
 
 const text = ref('')
+const textareaRef = ref<HTMLTextAreaElement | null>(null)
 
 const canSend = computed(() => !props.disabled && text.value.trim().length > 0)
 
@@ -27,6 +28,18 @@ function onKeydown(e: KeyboardEvent) {
     submit()
   }
 }
+
+// 流式结束（disabled 从 true 变 false）后自动聚焦回输入框
+watch(
+  () => props.disabled,
+  async (newVal, oldVal) => {
+    // 只在从「禁用 → 可用」切换时聚焦
+    if (oldVal && !newVal) {
+      await nextTick()
+      textareaRef.value?.focus()
+    }
+  },
+)
 </script>
 
 <template>
@@ -39,6 +52,7 @@ function onKeydown(e: KeyboardEvent) {
         <span class="select-none pb-1.5 font-mono text-sm text-signal-amber">&gt;</span>
 
         <textarea
+          ref="textareaRef"
           v-model="text"
           rows="1"
           :disabled="disabled"

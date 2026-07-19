@@ -1,28 +1,30 @@
 """
-Agent 容器模块。
+Agent 基础设施子容器模块。
 
-负责整合 LLM、工具、Checkpointer 等依赖，编译并生成 LangGraph 图实例，
-同时提供 AgentService 的工厂方法。
+只负责 LangGraph 图的组装——把 LLM、工具、Checkpointer、RAG、PromptEngine
+等基础设施依赖注入到 create_event_graph 中，产出可执行的 CompiledStateGraph。
+
+业务层（ChatService）的注入由 chat_container 负责，避免基础设施层反向依赖业务层。
 """
 
 from dependency_injector import containers, providers
 
 from agent.event_agent.graph import create_event_graph
-from app.services.agent_service import AgentService
 
 
 class AgentContainer(containers.DeclarativeContainer):
     """
-    Agent 子容器。
+    Agent 基础设施子容器。
 
     Attributes:
         mcp_tools: 外部注入的 MCP 工具列表。
         checkpointer: 外部注入的状态检查点存储器。
         llm_with_tools: 外部注入的已绑定工具的大模型实例。
         retriever: 外部注入的 RAG 检索器实例。
-        graph: 编译后的 LangGraph 状态图单例。
-        agent_service: AgentService 工厂，每次请求创建新实例。
+        prompt_engine: 外部注入的提示词模板引擎实例。
+        graph: 编译后的 LangGraph 状态图单例（唯一对外暴露项）。
     """
+
     mcp_tools = providers.Dependency()
     checkpointer = providers.Dependency()
     llm_with_tools = providers.Dependency()
@@ -36,9 +38,4 @@ class AgentContainer(containers.DeclarativeContainer):
         llm_with_tools=llm_with_tools,
         retriever=retriever,
         prompt_engine=prompt_engine,
-    )
-
-    agent_service = providers.Factory(
-        AgentService,
-        graph=graph
     )

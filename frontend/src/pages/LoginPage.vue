@@ -18,7 +18,7 @@ async function handleLogin() {
   error.value = ''
   try {
     await login(username.value.trim(), password.value)
-    router.push('/')
+    router.push('/chat')
   } catch (e) {
     error.value = (e as Error).message
   }
