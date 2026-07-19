@@ -33,6 +33,7 @@ class MCPServerConfig(BaseModel):
     login_url: str | None = None
     login_username: str | None = None
     login_password: str | None = None
+    enable: bool  = False
     login_token_header: str = "sx-jwt"
     login_aes_key: str = "Xis8sOSo389sjS90"
 
@@ -94,6 +95,6 @@ def load_settings() -> Settings:
         Settings: 类型安全且已校验的应用配置实例。
     """
     app_env = os.getenv("APP_ENV", "development")
-    config = load_yaml(f"config/config.{app_env}.yaml")
+    config = load_yaml(f"config.{app_env}.yaml")
     return Settings(**config)
 

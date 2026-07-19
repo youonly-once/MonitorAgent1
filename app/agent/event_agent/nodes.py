@@ -48,7 +48,7 @@ class ToolExecutorNode:
         """
         writer = get_stream_writer()
         tool_calls = state.get("tool_calls", []) or []
-        writer(f"[ToolExecutorNode] 收到 {len(tool_calls)} 个经批准的工具调用\n")
+        writer(f"[{type(self).__name__}] 收到 {len(tool_calls)} 个经批准的工具调用\n")
 
         results = []
         for idx, tc in enumerate(tool_calls, 1):
@@ -59,11 +59,11 @@ class ToolExecutorNode:
 
             if tool is None:
                 msg = f"工具 {name} 不存在，无法执行"
-                writer(f"[ToolExecutorNode] {msg}\n")
+                writer(f"[{type(self).__name__}] {msg}\n")
                 results.append(ToolMessage(content=msg, tool_call_id=tc_id))
                 continue
 
-            writer(f"[ToolExecutorNode] ({idx}/{len(tool_calls)}) 正在执行工具：{name}({args})\n")
+            writer(f"[{type(self).__name__}] ({idx}/{len(tool_calls)}) 正在执行工具：{name}({args})\n")
             try:
                 result = await tool.ainvoke(args)
                 # result 可能是字符串、ToolMessage 或其它带 content 的对象
@@ -75,15 +75,15 @@ class ToolExecutorNode:
                     content = str(result)
                 # 截断过长的结果用于日志展示
                 preview = content if len(content) <= 200 else content[:200] + "..."
-                writer(f"[ToolExecutorNode] 工具 {name} 执行成功，结果预览：{preview}\n")
+                writer(f"[{type(self).__name__}] 工具 {name} 执行成功，结果预览：{preview}\n")
                 results.append(ToolMessage(content=content, tool_call_id=tc_id))
             except Exception as e:
                 err = f"工具 {name} 执行失败：{e}"
-                writer(f"[ToolExecutorNode] {err}\n")
+                writer(f"[{type(self).__name__}] {err}\n")
                 # 把错误信息作为 ToolMessage 返回，LLM 可据此生成补救回复
                 results.append(ToolMessage(content=err, tool_call_id=tc_id))
 
-        writer(f"[ToolExecutorNode] 工具执行阶段完成，共产生 {len(results)} 条结果\n")
+        writer(f"[{type(self).__name__}] 工具执行阶段完成，共产生 {len(results)} 条结果\n")
         return {"messages": results}
 
 class ConfirmNode:
@@ -125,18 +125,18 @@ class ConfirmNode:
         writer = get_stream_writer()
         total_tool_calls = state["messages"][-1].tool_calls
         if not total_tool_calls:
-            writer("[ConfirmNode] 未检测到工具调用，approval_status=no_tools\n")
+            writer(f"[{type(self).__name__}] 未检测到工具调用，approval_status=no_tools\n")
             return {
                 "approved": False,
                 "tool_calls": [],
                 "total_tool_calls": [],
                 "approval_status": "no_tools"
             }
-        writer(f"[ConfirmNode] 待确认工具调用共 {len(total_tool_calls)} 个，等待用户审批...\n")
+        writer(f"[{type(self).__name__}] 待确认工具调用共 {len(total_tool_calls)} 个，等待用户审批...\n")
         approved_tools = []
 
         for idx, tc in enumerate(total_tool_calls, 1):
-            writer(f"[ConfirmNode] ({idx}/{len(total_tool_calls)}) 请求确认：{tc['name']}({tc['args']})\n")
+            writer(f"[{type(self).__name__}] ({idx}/{len(total_tool_calls)}) 请求确认：{tc['name']}({tc['args']})\n")
             if self.prompt_engine:
                 try:
                     content = self.prompt_engine.render("tool/approval.txt", {
@@ -144,7 +144,7 @@ class ConfirmNode:
                         "tool_args": str(tc['args'])
                     })
                 except Exception as e:
-                    writer(f"[ConfirmNode] 模板渲染失败，使用默认提示词：{e}\n")
+                    writer(f"[{type(self).__name__}] 模板渲染失败，使用默认提示词：{e}\n")
                     content = f"请确认是否执行工具：{tc['name']}({tc['args']})"
             else:
                 content = f"请确认是否执行工具：{tc['name']}({tc['args']})"
@@ -155,18 +155,18 @@ class ConfirmNode:
             })
 
             if result.get("approved", False):
-                writer(f"[ConfirmNode] 用户批准执行：{tc['name']}\n")
+                writer(f"[{type(self).__name__}] 用户批准执行：{tc['name']}\n")
                 approved_tools.append(tc)
             else:
                 # 用户拒绝，可以选择跳过或中断整个流程
-                writer(f"[ConfirmNode] 用户拒绝执行：{tc['name']}\n")
+                writer(f"[{type(self).__name__}] 用户拒绝执行：{tc['name']}\n")
 
         approval_status = (
             "partial" if 0 < len(approved_tools) < len(total_tool_calls)
             else "all" if len(approved_tools) == len(total_tool_calls)
             else "none"
         )
-        writer(f"[ConfirmNode] 审批完成：批准 {len(approved_tools)}/{len(total_tool_calls)}，approval_status={approval_status}\n")
+        writer(f"[{type(self).__name__}] 审批完成：批准 {len(approved_tools)}/{len(total_tool_calls)}，approval_status={approval_status}\n")
         return {
             "approved": len(approved_tools) > 0,
             "tool_calls": approved_tools,  # 只包含批准的工具
@@ -208,7 +208,7 @@ class LlmNode:
         """
         writer = get_stream_writer()
         msg_count = len(state["messages"])
-        writer(f"[LlmNode] 进入 LLM 节点，当前消息数：{msg_count}\n")
+        writer(f"[{type(self).__name__}] 进入 LLM 节点，当前消息数：{msg_count}\n")
 
         system_messages = []
 
@@ -218,9 +218,9 @@ class LlmNode:
                     "agent_name": "IoT Agent",
                 })
                 system_messages.append(SystemMessage(content=system_prompt))
-                writer("[LlmNode] 已加载系统提示词模板：system/main.txt\n")
+                writer(f"[{type(self).__name__}] 已加载系统提示词模板：system/main.txt\n")
             except Exception as e:
-                writer(f"[LlmNode] 系统提示词模板加载失败，使用默认：{e}\n")
+                writer(f"[{type(self).__name__}] 系统提示词模板加载失败，使用默认：{e}\n")
 
         context = state.get("context") or ""
         if context:
@@ -240,11 +240,17 @@ class LlmNode:
         # 输出本次推理的概要信息
         if final_message.tool_calls:
             tool_names = [tc.get("name", "?") for tc in final_message.tool_calls]
-            writer(f"\n\n[LlmNode] 推理完成，产生 {len(final_message.tool_calls)} 个工具调用：{tool_names}\n\n")
+            writer(f"\n\n[{type(self).__name__}] 推理完成，产生 {len(final_message.tool_calls)} 个工具调用：{tool_names}\n\n")
         else:
-            writer(f"[LlmNode] 推理完成，未触发工具调用\n\n")
+            writer(f"[{type(self).__name__}] 推理完成，未触发工具调用。\n")
+        if final_message.usage_metadata:
+            metadata = final_message.usage_metadata
+            writer(f"[{type(self).__name__}] input={metadata.get('input_tokens', 0)}, "
+            f"output={metadata.get('output_tokens', 0)}, "
+            f"total={metadata.get('total_tokens', 0)}\n\n")
         return {
-            "messages": [final_message]
+            "messages": [final_message],
+            "usage": final_message.usage_metadata
         }
 
 class RetrieverNode:
@@ -284,33 +290,33 @@ class RetrieverNode:
         writer = get_stream_writer()
         message = state["messages"][-1]
         query_preview = (message.content or "")[:80]
-        writer(f"[RetrieverNode] 开始检索，问题预览：{query_preview}\n")
+        writer(f"[{type(self).__name__}] 开始检索，问题预览：{query_preview}\n")
         results = self.retriever.invoke(
             message.content
         )
         if results:
             context_text = "\n".join(doc.page_content for doc in results)
-            writer(f"[RetrieverNode] 检索到 {len(results)} 条相关文档\n")
+            writer(f"[{type(self).__name__}] 检索到 {len(results)} 条相关文档\n")
 
             if self.prompt_engine:
                 try:
                     context_text = self.prompt_engine.render("rag/retrieval_results.txt", {
                         "context": context_text
                     })
-                    writer("[RetrieverNode] 已使用提示词模板格式化检索结果\n")
+                    writer(f"[{type(self).__name__}] 已使用提示词模板格式化检索结果\n")
                 except Exception as e:
-                    writer(f"[RetrieverNode] 模板渲染失败，使用默认格式：{e}\n")
+                    writer(f"[{type(self).__name__}] 模板渲染失败，使用默认格式：{e}\n")
                     context_text = f"以下是相关参考资料，请结合这些资料回答用户问题：\n{context_text}"
             else:
                 context_text = f"以下是相关参考资料，请结合这些资料回答用户问题：\n{context_text}"
 
             return {"context": context_text}
         else:
-            writer("[RetrieverNode] 未检索到相关文档\n")
+            writer(f"[{type(self).__name__}] 未检索到相关文档\n")
             if self.prompt_engine:
                 try:
                     context_text = self.prompt_engine.render("rag/no_results.txt")
                     return {"context": context_text}
                 except Exception as e:
-                    writer(f"[RetrieverNode] 无结果模板渲染失败：{e}\n")
+                    writer(f"[{type(self).__name__}] 无结果模板渲染失败：{e}\n")
             return {"context": ""}

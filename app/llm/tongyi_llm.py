@@ -7,6 +7,7 @@
 import os
 
 from langchain_community.chat_models import ChatTongyi
+from langchain_openai import ChatOpenAI
 
 
 def get_llm(settings):
@@ -26,10 +27,16 @@ def get_llm(settings):
     os.environ.pop('http_proxy', None)
     os.environ.pop('https_proxy', None)
 
-    return ChatTongyi(
+    return ChatOpenAI(
         model="kimi-k2.7-code",
         api_key=settings.dashscope_api_key,
-        streaming=True
+        streaming=True,
+        model_kwargs={
+            "stream_options": {
+                "include_usage": True
+            }
+        },
+        base_url="https://llm-s5hs5unsdba8f9i3.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
     )
 def get_llm_with_tools( settings, mcp_tools):
     """

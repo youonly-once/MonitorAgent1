@@ -36,3 +36,4 @@ class EventState(TypedDict):
     pending_tool:str | None
     # 检索上下文
     context: str
+    usage: dict

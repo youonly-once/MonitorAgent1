@@ -48,9 +48,7 @@ async def lifespan(app: FastAPI):
     tools = await client.get_tools()
     set_mcp_tools(tools)
 
-    #await app_container.db_container.async_startup()
     yield
-   # await app_container.db_container.async_shutdown()
 
 
 def create_app() -> FastAPI:

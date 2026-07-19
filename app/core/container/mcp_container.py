@@ -42,7 +42,7 @@ def create_mcp_client(settings):
             "transport": server.transport,
             "headers": dict(server.headers),
         }
-        for name, server in settings.mcp_servers.items()
+        for name, server in settings.mcp_servers.items() if server.enable
     }
     return MultiServerMCPClient(servers)
 
@@ -59,7 +59,7 @@ async def initialize_mcp_auth(settings) -> None:
         settings: 应用配置对象，含 mcp_servers 字典。
     """
     for name, server in settings.mcp_servers.items():
-        if not server.login_url:
+        if not server.login_url or not server.enable:
             continue
         if not server.login_username or not server.login_password:
             logger.warning(
