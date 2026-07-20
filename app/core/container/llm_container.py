@@ -12,7 +12,7 @@ LLM 容器模块。
 
 from dependency_injector import containers, providers
 
-from agent.llm.llm_factory import get_llm, get_llm_with_tools, create_llm_with_tools
+from core.llm.llm_factory import create_llm_with_tools
 from agent.prompts.engine import load_prompt_template_engine
 
 
@@ -21,18 +21,20 @@ def create_llms_factory(settings, mcp_tools):
     根据配置创建所有模型实例的工厂函数。
 
     Args:
-        settings: 应用配置对象，需包含 llms 字典和 dashscope_api_key。
+        settings: 应用配置对象，需包含 llms 字典。
         mcp_tools: MCP 工具对象列表。
 
     Returns:
-        dict: 模型标识到已绑定工具的模型实例的映射。
+        dict: 模型标识到已绑定工具的模型实例的映射，包含 default_llm 字符串键。
     """
     llms = {}
     if settings.llms:
         for model_key, llm_config in settings.llms.items():
+            if isinstance(llm_config, str):
+                llms[model_key] = llm_config
+                continue
             llms[model_key] = create_llm_with_tools(
                 llm_config=llm_config,
-                default_api_key=settings.dashscope_api_key,
                 mcp_tools=mcp_tools
             )
     return llms
@@ -93,7 +95,8 @@ class LLMContainer(containers.DeclarativeContainer):
         获取默认模型实例。
 
         Returns:
-            ChatOpenAI: 默认模型实例（llm_with_tools）。
+            ChatOpenAI: 默认模型实例。
         """
-        return self.llm_with_tools()
+        llms = self.llms()
+        return llms[llms["default_llm"]]
 

@@ -60,7 +60,7 @@ watch(
           有什么可以帮你？
         </h1>
         <p class="font-mono text-xs tracking-[0.18em] text-console-muted">
-          // 输入消息开始对话，会话将自动保存
+          输入消息开始对话
         </p>
       </div>
 

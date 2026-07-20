@@ -53,21 +53,29 @@ class LLMConfig(BaseModel):
             - "anthropic"：Anthropic Claude（langchain_anthropic.ChatAnthropic）。
             - "google"：Google Gemini（langchain_google_genai.ChatGoogleGenerativeAI）。
         model: 模型名称（如 kimi-k2.7-code, qwen2.5-7b-instruct, llama3.1）。
-        api_key: 模型 API 密钥，可为 None（使用全局 dashscope_api_key）。
+        api_key: 模型 API 密钥。
         base_url: API 基础 URL，可为 None（使用默认 URL）。
         streaming: 是否启用流式输出，默认 True。
-        model_kwargs: 模型额外参数字典，默认包含 stream_options。
         temperature: 温度参数，控制输出随机性，默认 0.7。
         max_tokens: 最大输出 token 数，默认 4096。
+        reasoning: OpenAI Reasoning API 参数，仅用于 OpenAI 标准模型。
+            effort: 推理努力程度，可选 "low", "medium", "high"，默认 None。
+            summary: 摘要类型，可选 "auto", "concise", "detailed"，默认 "auto"。
+        stream_options: 流式选项，如 {"include_usage": True}。
+        extra_body: 额外请求体参数，传递给底层 API。
+        model_kwargs: 模型额外参数字典，与 reasoning/stream_options/extra_body 合并。
     """
     provider: str = "openai"
     model: str
     api_key: str | None = None
     base_url: str | None = None
     streaming: bool = True
-    model_kwargs: dict = {"stream_options": {"include_usage": True}}
     temperature: float = 0.7
     max_tokens: int = 4096
+    reasoning: dict | None = None
+    stream_options: dict | None = None
+    extra_body: dict | None = None
+    model_kwargs: dict = {}
 
 class Settings(BaseSettings):
     """
@@ -75,8 +83,7 @@ class Settings(BaseSettings):
 
     Attributes:
         dashscope_api_key: 阿里云 DashScope（通义千问）API 密钥，作为默认密钥。
-        default_llm: 默认使用的模型名称（需在 llms 字典中存在）。
-        llms: 多模型配置字典，键为模型标识，值为 LLMConfig 配置对象。
+        llms: 多模型配置字典，键为模型标识，值为 LLMConfig 配置对象或字符串（default_llm 指向默认模型）。
         mcp_servers: MCP 服务器映射，键为服务标识，值为连接配置。
         CHECKPOINTER_TYPE: LangGraph 检查点类型，支持 memory / sqlite / postgres。
         SQLITE_PATH: SQLite 数据库文件路径。
@@ -93,9 +100,7 @@ class Settings(BaseSettings):
         CHROMA_COLLECTION_NAME: Chroma 集合名称。
     """
     # 大模型
-    dashscope_api_key: str
-    default_llm: str = "default"
-    llms: dict[str, LLMConfig] = {}
+    llms: dict[str, LLMConfig|str] = {}
     # MCP服务
     mcp_servers: dict[str, MCPServerConfig]
     # LangGraph checkpoint

@@ -56,7 +56,7 @@ class ToolExecutorNode:
             tool = self.tools.get(name)
 
             if tool is None:
-                msg = f"工具 {name} 不存在，无法执行"
+                msg = f"工具 {name} 不存在，无法执行\n"
                 writer(f"[{type(self).__name__}] {msg}\n")
                 results.append(ToolMessage(content=msg, tool_call_id=tc_id))
                 continue
@@ -209,7 +209,7 @@ class LlmNode:
             ChatOpenAI: 已绑定工具的模型实例。
         """
         if model_name is None:
-            return self.llms["kimi"]
+            return self.llms[self.llms["default_llm"]]
         if model_name and model_name in self.llms:
             return self.llms[model_name]
         raise ValueError(f"无可用模型：{model_name}")

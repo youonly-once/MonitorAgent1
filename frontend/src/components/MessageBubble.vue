@@ -66,8 +66,11 @@ const renderedHtml = computed(() => {
         {{ roleLabel }}
       </span>
       <div
-        class="max-w-full whitespace-pre-wrap break-words px-3.5 py-2.5 text-sm leading-relaxed"
-        :class="[bubbleClass, isAi ? 'markdown-body' : 'rounded border']"
+        class="max-w-full break-words px-3.5 py-2 text-sm leading-snug"
+        :class="[
+          bubbleClass,
+          isAi ? 'markdown-body' : 'whitespace-pre-wrap rounded border',
+        ]"
       >
         <template v-if="isAi && message.content">
           <div v-html="renderedHtml" />
@@ -109,8 +112,12 @@ const renderedHtml = computed(() => {
 .markdown-body :deep(h6) { font-size: 0.95rem; color: #155e75; }
 
 .markdown-body :deep(p) {
-  margin: 0.5em 0;
-  line-height: 1.7;
+  margin: 0;
+  line-height: 1.6;
+}
+
+.markdown-body :deep(p + p) {
+  margin-top: 0.5em;
 }
 
 .markdown-body :deep(a) {
@@ -180,7 +187,7 @@ const renderedHtml = computed(() => {
 .markdown-body :deep(ol) {
   margin: 0.5em 0;
   padding-left: 1.5em;
-  line-height: 1.7;
+  line-height: 1.5;
 }
 
 .markdown-body :deep(ul) {
