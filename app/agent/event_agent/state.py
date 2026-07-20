@@ -21,6 +21,7 @@ class EventState(TypedDict):
         approval_status: 审批结果分类，取值为 "all" / "partial" / "none" / "no_tools"。
         pending_tool: 当前等待用户确认的工具名称（可选）。
         context: RAG 检索并格式化后的上下文字符串。
+        model_name: 当前对话使用的模型名称（可选，为空时使用默认模型）。
     """
 
     # 对话消息
@@ -37,3 +38,5 @@ class EventState(TypedDict):
     # 检索上下文
     context: str
     usage: dict
+    # 模型名称（支持多模型切换）
+    model_name: str | None

@@ -7,6 +7,7 @@ import StatusBar from '@/components/StatusBar.vue'
 import { parseInterrupt, resumeChat, streamChat } from '@/api/agent'
 import { getThreadMessages } from '@/api/threads'
 import { useThreads } from '@/composables/useThreads'
+import { useModelSelect } from '@/composables/useModelSelect'
 import { useAuth } from '@/stores/auth'
 import type { ChatMessage, ConnStatus } from '@/types/message'
 
@@ -14,10 +15,17 @@ const route = useRoute()
 const router = useRouter()
 const { state } = useAuth()
 const { prependThread } = useThreads()
+const { selectedModel, availableModels, loadModels } = useModelSelect()
 
 const messages = ref<ChatMessage[]>([])
 const status = ref<ConnStatus>('idle')
 const loadingHistory = ref(false)
+const modelMenuOpen = ref(false)
+
+function selectModel(id: string) {
+  selectedModel.value = id
+  modelMenuOpen.value = false
+}
 
 // 当前会话 ID（从路由参数取）
 const threadId = computed(() => route.params.threadId as string | undefined)
@@ -45,6 +53,7 @@ async function loadHistory(tid: string) {
 }
 
 onMounted(() => {
+  loadModels()
   if (threadId.value) {
     loadHistory(threadId.value)
   }
@@ -130,6 +139,7 @@ async function handleSend(text: string) {
     },
     abortCtrl.signal,
     threadId.value,
+    selectedModel.value || undefined,
   )
 }
 
@@ -204,12 +214,62 @@ async function handleResume(approved: boolean) {
 <template>
   <div class="flex h-full flex-col bg-console-bg">
     <StatusBar :status="status" />
+
+    <!-- 模型选择器：悬浮、自适应宽度、带动画下拉 -->
+    <div v-if="availableModels.length > 0" class="relative z-20 w-fit px-5 pt-3">
+      <button
+        type="button"
+        class="inline-flex items-center gap-1.5 rounded-full border border-transparent bg-console-panel/60 px-3.5 py-1.5 font-mono text-sm text-black transition hover:bg-console-panel hover:text-black focus:outline-none"
+        @click="modelMenuOpen = !modelMenuOpen"
+      >
+        <span>{{ selectedModel ? selectedModel : 'Model' }}</span>
+        <svg
+          class="h-4 w-4 text-gray-400 transition-transform duration-200"
+          :class="{ 'rotate-180': modelMenuOpen }"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+        >
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+        </svg>
+      </button>
+
+      <transition
+        enter-active-class="transition ease-out duration-150"
+        enter-from-class="opacity-0 translate-y-1 scale-95"
+        enter-to-class="opacity-100 translate-y-0 scale-100"
+        leave-active-class="transition ease-in duration-100"
+        leave-from-class="opacity-100 translate-y-0 scale-100"
+        leave-to-class="opacity-0 translate-y-1 scale-95"
+      >
+        <div
+          v-if="modelMenuOpen"
+          class="absolute left-5 top-full mt-1 w-40 origin-top-left rounded-lg border border-console-border bg-white py-1 shadow-lg"
+        >
+          <button
+            v-for="m in availableModels"
+            :key="m.id"
+            type="button"
+            class="flex w-full items-center px-3 py-2 font-mono text-sm text-black transition hover:bg-gray-50"
+            :class="{ 'bg-signal-amber/10 text-signal-amber': selectedModel === m.id }"
+            @click="selectModel(m.id)"
+          >
+            {{ m.id }}
+          </button>
+        </div>
+      </transition>
+    </div>
+
     <MessageList
       :messages="messages"
       :loading-history="loadingHistory"
       @approve="handleResume(true)"
       @reject="handleResume(false)"
     />
-    <InputBox :disabled="status === 'streaming' || status === 'awaiting-approval' || loadingHistory" @send="handleSend" />
+    <InputBox
+      :disabled="status === 'streaming' || status === 'awaiting-approval' || loadingHistory"
+      @send="handleSend"
+    />
   </div>
 </template>

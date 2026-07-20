@@ -79,7 +79,7 @@ async function onDelete(id: string, e: Event) {
             class="absolute left-0 top-0 bottom-0 w-0.5 bg-signal-amber/60"
           />
           <div class="relative">
-          <div class="truncate text-sm text-gray-700">{{ t.title || '新会话' }}</div>
+          <div class="truncate text-sm text-black">{{ t.title || '新会话' }}</div>
           <div class="mt-1 text-xs text-gray-400">
             {{ t.updated_at ? new Date(t.updated_at).toLocaleString('zh-CN', { hour12: false }) : '' }}
           </div>

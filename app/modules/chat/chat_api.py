@@ -6,6 +6,9 @@ Chat 相关 API 路由模块。
 
 所有端点均通过 dependency_injector 注入 ChatService / ThreadService 实例，
 并通过 get_current_user 依赖进行身份认证。
+
+通过 BaseRequest + get_request 机制封装通用字段（如 current_user），
+业务请求类只需继承 BaseRequest 即可自动获得通用字段注入。
 """
 
 import threading
@@ -19,6 +22,7 @@ from core.container.app_container import AppContainer
 from modules.auth.auth_models import User
 from modules.auth.dependencies import get_current_user
 from modules.chat.chat_service import ChatService
+from modules.chat.schemas import ChatRequest
 from modules.thread.thread_service import ThreadService
 
 router = APIRouter(
@@ -32,6 +36,7 @@ router = APIRouter(
 async def chat(
     msg: str,
     thread_id: str | None = None,
+    model_name: str | None = None,
     current_user: User = Depends(get_current_user),
     chat_service: ChatService = Depends(
         Provide[AppContainer.chat_container.chat_service]
@@ -46,6 +51,7 @@ async def chat(
     Args:
         msg: 用户输入的消息文本。
         thread_id: 可选的会话 ID。未传则使用 user_id 作为 thread_id（兼容旧行为）。
+        model_name: 可选的模型名称，指定使用哪个 LLM 模型。
         current_user: 当前登录用户（由鉴权依赖注入）。
         chat_service: ChatService 实例。
         thread_service: ThreadService 实例（用于 thread_id 属主校验）。
@@ -59,17 +65,16 @@ async def chat(
         thread = await thread_service.get_thread(thread_id, current_user.id)
         if not thread:
             raise HTTPException(status_code=403, detail="无权访问该会话或会话不存在")
-    result = await chat_service.agent_invoke(tid, HumanMessage(content=msg))
+    result = await chat_service.agent_invoke(tid, HumanMessage(content=msg), model_name)
     if "__interrupt__" in result:
         return (result["__interrupt__"][-1]).value["tool"]
     return result["messages"][-1].content
 
 
-@router.get("/chat-stream")
+@router.post("/chat-stream")
 @inject
 async def chat_stream(
-    msg: str,
-    thread_id: str | None = None,
+    req: ChatRequest,
     current_user: User = Depends(get_current_user),
     chat_service: ChatService = Depends(
         Provide[AppContainer.chat_container.chat_service]
@@ -79,14 +84,55 @@ async def chat_stream(
     ),
 ):
     """
-    流式对话接口。
+    流式对话接口（POST 版本）。
 
     支持 ChatGPT 式惰性会话创建：thread_id 留空时由后端生成新会话，
     流结束后通过 `event: thread_created` 事件回传给前端。
 
+    使用 BaseRequest + get_request 机制，current_user 自动注入到 req 中。
+
+    Args:
+        req: ChatRequest 请求体，已自动注入 current_user。
+        chat_service: ChatService 实例。
+        thread_service: ThreadService 实例（用于 thread_id 属主校验）。
+
+    Returns:
+        StreamingResponse: SSE 流式响应。
+    """
+    print(threading.current_thread())
+    if req.thread_id:
+        thread = await thread_service.get_thread(req.thread_id, current_user.id)
+        if not thread:
+            raise HTTPException(status_code=403, detail="无权访问该会话或会话不存在")
+    return await chat_service.agent_stream_messages(
+        current_user.id,
+        req.msg,
+        req.thread_id,
+        req.model_name
+    )
+
+
+@router.get("/chat-stream")
+@inject
+async def chat_stream_get(
+    msg: str,
+    thread_id: str | None = None,
+    model_name: str | None = None,
+    current_user: User = Depends(get_current_user),
+    chat_service: ChatService = Depends(
+        Provide[AppContainer.chat_container.chat_service]
+    ),
+    thread_service: ThreadService = Depends(
+        Provide[AppContainer.thread_container.thread_service]
+    ),
+):
+    """
+    流式对话接口（GET 版本，兼容旧客户端）。
+
     Args:
         msg: 用户输入的消息文本。
         thread_id: 可选的会话 ID。新对话留空，继续历史会话则传入。
+        model_name: 可选的模型名称，指定使用哪个 LLM 模型。
         current_user: 当前登录用户。
         chat_service: ChatService 实例。
         thread_service: ThreadService 实例（用于 thread_id 属主校验）。
@@ -95,12 +141,11 @@ async def chat_stream(
         StreamingResponse: SSE 流式响应。
     """
     print(threading.current_thread())
-    # 若传了 thread_id，需校验属主
     if thread_id:
         thread = await thread_service.get_thread(thread_id, current_user.id)
         if not thread:
             raise HTTPException(status_code=403, detail="无权访问该会话或会话不存在")
-    return await chat_service.agent_stream_messages(current_user.id, msg, thread_id)
+    return await chat_service.agent_stream_messages(current_user.id, msg, thread_id, model_name)
 
 
 @router.get("/resume")
@@ -144,3 +189,36 @@ async def resume(
         stream_mode=["messages", "custom"]
     )
     return await chat_service.agent_stream_output(result, thread_id)
+
+
+@router.get("/models", response_model=list[dict])
+@inject
+async def get_available_models(
+    current_user: User = Depends(get_current_user),
+    settings=Depends(Provide[AppContainer.config_container.settings]),
+):
+    """
+    获取当前可用的模型列表。
+
+    返回配置文件中定义的所有模型及其基本信息，供前端展示模型选择下拉框。
+
+    Args:
+        current_user: 当前登录用户。
+        settings: 应用配置实例。
+
+    Returns:
+        list[dict]: 模型列表，每项包含 id（配置键）、name（模型名）、provider、
+            base_url、temperature、max_tokens 等信息。
+    """
+    models = []
+    for model_key, llm_config in settings.llms.items():
+        models.append({
+            "id": model_key,
+            "name": llm_config.model,
+            "provider": llm_config.provider,
+            "base_url": llm_config.base_url,
+            "temperature": llm_config.temperature,
+            "max_tokens": llm_config.max_tokens,
+            "streaming": llm_config.streaming,
+        })
+    return models

@@ -8,6 +8,10 @@ Event Agent 的 LangGraph 图构建模块。
 START -> retrieval_node -> llm -> [tool_router] -> confirm / END
 confirm -> [confirm_router] -> tool / llm / END
 tool -> llm
+
+支持多模型配置：
+- LlmNode 接收 llms 字典，根据 state["model_name"] 动态选择模型
+- 默认模型作为回退选项
 """
 
 from langchain_core.messages import HumanMessage
@@ -19,26 +23,26 @@ from .router import create_tool_router, create_confirm_router
 from .state import EventState
 
 
-def create_event_graph(mcp_tools, checkpointer, llm_with_tools, retriever, prompt_engine=None):
+def create_event_graph(mcp_tools, checkpointer, prompt_engine, llms):
     """
     创建并编译 Event Agent 的状态图。
 
     Args:
         mcp_tools: MCP 工具对象列表，供 ToolExecutorNode 执行调用。
         checkpointer: 状态检查点存储器，用于持久化对话状态。
-        llm_with_tools: 已绑定工具的 LLM 实例，用于生成回复和工具调用。
+        llm_with_tools: 已绑定工具的默认 LLM 实例，用于生成回复和工具调用。
         retriever: RAG 检索器实例，用于从向量数据库检索相关文档。
         prompt_engine: 提示词模板引擎实例，用于加载和渲染提示词模板。
+        llms: 多模型实例字典，键为模型标识，值为已绑定工具的模型实例（可选）。
 
     Returns:
         CompiledStateGraph: 编译后的可执行状态图。
     """
     builder = StateGraph(EventState)
 
-    # 直接实例化节点
-    llm_node = LlmNode(llm_with_tools, prompt_engine)
-    confirm_node = ConfirmNode(llm_with_tools, prompt_engine)
-    retrieval_node = RetrieverNode(retriever, prompt_engine)
+    llm_node = LlmNode( prompt_engine, llms=llms)
+    confirm_node = ConfirmNode( prompt_engine)
+    retrieval_node = RetrieverNode( prompt_engine)
     executor_node = ToolExecutorNode(mcp_tools)
 
     builder.add_node(RetrieverNode.NAME, retrieval_node)

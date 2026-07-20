@@ -36,13 +36,14 @@ class ChatService:
         self.graph = graph
         self.thread_service = thread_service
 
-    async def agent_invoke(self,user_id, message):
+    async def agent_invoke(self, user_id, message, model_name: str | None = None):
         """
         单次调用图实例，完成一次完整的推理或工具执行流程。
 
         Args:
             user_id: 用户唯一标识，用于线程隔离。
             message: 用户发送的消息对象（HumanMessage）。
+            model_name: 可选的模型名称，指定使用哪个 LLM 模型。
 
         Returns:
             dict: 图执行结束后的完整状态字典。
@@ -53,10 +54,12 @@ class ChatService:
             }
         }
 
+        input_state = {"messages": [message]}
+        if model_name:
+            input_state["model_name"] = model_name
+
         return await self.graph.ainvoke(
-            {
-                "messages": [message]
-            },
+            input_state,
             config=config
         )
 
@@ -107,7 +110,7 @@ class ChatService:
             }
         )
 
-    async def agent_stream_messages(self, user_id: str, msg: str, thread_id: str = None):
+    async def agent_stream_messages(self, user_id: str, msg: str, thread_id: str = None, model_name: str | None = None):
         """
         以 SSE 流式方式执行对话（基于 astream 多模式流）。
 
@@ -127,20 +130,21 @@ class ChatService:
             msg: 用户输入的原始文本消息。
             thread_id: 可选的会话 ID。前端切换历史会话时传入；
                 新建会话场景下传 None，由本方法生成。
+            model_name: 可选的模型名称，指定使用哪个 LLM 模型。
 
         Returns:
             StreamingResponse: SSE 流式响应。
         """
-        # 若未指定 thread_id，则生成一个新 UUID。
-        # 注意：这里先生成 thread_id 是为了让 LangGraph 流式输出就写入对应的 checkpointer 槽位，
-        # 流结束后再创建 thread 表记录——避免在流失败时残留空记录。
         is_new_thread = not thread_id
         if is_new_thread:
             thread_id = str(uuid.uuid4())
 
         config = {"configurable": {"thread_id": thread_id}}
+        input_state = {"messages": [HumanMessage(content=msg)]}
+        if model_name:
+            input_state["model_name"] = model_name
         stream = self.graph.astream(
-            {"messages": [HumanMessage(content=msg)]},
+            input_state,
             config=config,
             stream_mode=["messages", "custom"]
         )

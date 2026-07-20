@@ -12,6 +12,17 @@ import { getAccessToken } from '@/stores/auth'
 const DONE_MARKER = 'data: [DONE]'
 const THREAD_CREATED_PREFIX = 'event: thread_created'
 
+/** 可用模型信息 */
+export interface AvailableModel {
+  id: string
+  name: string
+  provider: string
+  base_url: string | null
+  temperature: number
+  max_tokens: number
+  streaming: boolean
+}
+
 export interface StreamCallbacks {
   /** 收到一段文本 chunk */
   onChunk?: (text: string) => void
@@ -33,17 +44,36 @@ export interface StreamCallbacks {
  * @param cb 回调
  * @param signal 可选的 AbortSignal
  * @param threadId 可选的会话 ID；不传表示新会话，后端创建后通过 onThreadCreated 回调
+ * @param modelName 可选的模型名称；不传使用后端默认模型
  */
 export async function streamChat(
   msg: string,
   cb: StreamCallbacks,
   signal?: AbortSignal,
   threadId?: string,
+  modelName?: string,
 ): Promise<void> {
   const params = new URLSearchParams({ msg })
   if (threadId) params.set('thread_id', threadId)
+  if (modelName) params.set('model_name', modelName)
   const url = `/agent/chat-stream?${params.toString()}`
   await runSseStream(url, cb, signal)
+}
+
+/**
+ * 获取当前可用的模型列表。
+ * 调用 GET /agent/models
+ */
+export async function fetchAvailableModels(): Promise<AvailableModel[]> {
+  const token = await getAccessToken()
+  const headers: Record<string, string> = {}
+  if (token) headers['Authorization'] = `Bearer ${token}`
+
+  const resp = await fetch('/agent/models', { headers })
+  if (!resp.ok) {
+    throw new Error(`获取模型列表失败: HTTP ${resp.status}`)
+  }
+  return resp.json()
 }
 
 /**

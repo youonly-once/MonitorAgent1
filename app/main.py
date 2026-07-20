@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 import uvicorn
 from fastapi import FastAPI
 
+from agent.tools.common import get_common_tools
 from agent.tools.weather import get_temperature, get_humidity
 from core.container.app_container import AppContainer
 
@@ -66,7 +67,11 @@ async def lifespan(app: FastAPI):
 
     from core.container.mcp_container import initialize_mcp_auth, set_mcp_tools
     await initialize_mcp_auth(settings)
-    local_tools = [get_temperature,get_humidity]
+    local_tools = [
+        get_temperature,
+        get_humidity,
+        *get_common_tools(),
+    ]
     client = app_container.mcp_container.mcp_client()
     tools = await client.get_tools()
     tools.extend(local_tools)

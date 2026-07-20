@@ -57,7 +57,7 @@ watch(
           rows="1"
           :disabled="disabled"
           placeholder="输入消息，Enter 发送，Shift+Enter 换行"
-          class="max-h-40 min-h-[1.5rem] flex-1 resize-none bg-transparent py-1 font-mono text-sm text-gray-800 placeholder:text-console-muted/70 focus:outline-none disabled:opacity-50"
+          class="max-h-40 min-h-[1.5rem] flex-1 resize-none bg-transparent py-1 font-mono text-sm text-black placeholder:text-console-muted/70 focus:outline-none disabled:opacity-50"
           @keydown="onKeydown"
         />
 

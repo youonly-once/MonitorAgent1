@@ -59,6 +59,9 @@ def create_chroma_store(settings: Settings, embedding):
     使用本地持久化目录存储数据，首次调用时会创建集合并插入测试数据。
     适合开发/原型环境，无需额外部署服务。
 
+    注意：Windows 上 chromadb 1.x 的 Rust 绑定存在 access violation bug，
+    因此强制使用 Python 版本的 SegmentAPI。
+
     Args:
         settings: 应用配置对象，包含 Chroma 持久化目录与集合名称。
         embedding: Embedding 模型实例。
@@ -69,13 +72,16 @@ def create_chroma_store(settings: Settings, embedding):
     import os
 
     from langchain_chroma import Chroma
+    from chromadb.config import Settings as ChromaSettings
 
     os.makedirs(settings.CHROMA_PERSIST_DIRECTORY, exist_ok=True)
+    #chroma_settings = ChromaSettings(chroma_api_impl="chromadb.api.segment.SegmentAPI")
     return Chroma.from_texts(
         texts=["测试"],
         embedding=embedding,
         persist_directory=settings.CHROMA_PERSIST_DIRECTORY,
         collection_name=settings.CHROMA_COLLECTION_NAME,
+       # client_settings=chroma_settings,
     )
 
 

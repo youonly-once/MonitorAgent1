@@ -39,12 +39,44 @@ class MCPServerConfig(BaseModel):
     login_token_header: str = "sx-jwt"
     login_aes_key: str = "Xis8sOSo389sjS90"
 
+
+class LLMConfig(BaseModel):
+    """
+    单个大语言模型的配置。
+
+    Attributes:
+        provider: 模型提供方，决定使用哪个 LangChain 聊天模型类。
+            支持：
+            - "openai"：OpenAI 官方或任意 OpenAI 兼容服务（DashScope / DeepSeek / Moonshot 等），默认。
+            - "dashscope"：通义千问原生 SDK（langchain_community.chat_models.tongyi.ChatTongyi）。
+            - "ollama"：本地 Ollama 服务（langchain_ollama.ChatOllama）。
+            - "anthropic"：Anthropic Claude（langchain_anthropic.ChatAnthropic）。
+            - "google"：Google Gemini（langchain_google_genai.ChatGoogleGenerativeAI）。
+        model: 模型名称（如 kimi-k2.7-code, qwen2.5-7b-instruct, llama3.1）。
+        api_key: 模型 API 密钥，可为 None（使用全局 dashscope_api_key）。
+        base_url: API 基础 URL，可为 None（使用默认 URL）。
+        streaming: 是否启用流式输出，默认 True。
+        model_kwargs: 模型额外参数字典，默认包含 stream_options。
+        temperature: 温度参数，控制输出随机性，默认 0.7。
+        max_tokens: 最大输出 token 数，默认 4096。
+    """
+    provider: str = "openai"
+    model: str
+    api_key: str | None = None
+    base_url: str | None = None
+    streaming: bool = True
+    model_kwargs: dict = {"stream_options": {"include_usage": True}}
+    temperature: float = 0.7
+    max_tokens: int = 4096
+
 class Settings(BaseSettings):
     """
     全局应用配置类。
 
     Attributes:
-        dashscope_api_key: 阿里云 DashScope（通义千问）API 密钥。
+        dashscope_api_key: 阿里云 DashScope（通义千问）API 密钥，作为默认密钥。
+        default_llm: 默认使用的模型名称（需在 llms 字典中存在）。
+        llms: 多模型配置字典，键为模型标识，值为 LLMConfig 配置对象。
         mcp_servers: MCP 服务器映射，键为服务标识，值为连接配置。
         CHECKPOINTER_TYPE: LangGraph 检查点类型，支持 memory / sqlite / postgres。
         SQLITE_PATH: SQLite 数据库文件路径。
@@ -62,6 +94,8 @@ class Settings(BaseSettings):
     """
     # 大模型
     dashscope_api_key: str
+    default_llm: str = "default"
+    llms: dict[str, LLMConfig] = {}
     # MCP服务
     mcp_servers: dict[str, MCPServerConfig]
     # LangGraph checkpoint

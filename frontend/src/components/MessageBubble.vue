@@ -28,7 +28,7 @@ const bubbleClass = computed(() => {
   if (props.message.isError) {
     return 'border-signal-err/50 bg-signal-err/10 text-signal-err'
   }
-  return 'bg-console-bg text-gray-800'
+  return 'bg-console-bg text-black'
 })
 
 const roleLabel = computed(() => {

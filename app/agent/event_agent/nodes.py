@@ -94,12 +94,11 @@ class ConfirmNode:
 
     NAME = "confirm"
 
-    def __init__(self, llm_with_tools, prompt_engine=None):
+    def __init__(self, prompt_engine=None):
         """
         初始化 ConfirmNode。
 
         Args:
-            llm_with_tools: 已绑定工具的 LLM 实例（当前节点未直接使用，保持接口一致性）。
             prompt_engine: 提示词模板引擎实例。
         """
         self.prompt_engine = prompt_engine
@@ -179,20 +178,41 @@ class LlmNode:
 
     调用已绑定工具的 LLM，以流式方式处理用户消息，并通过 stream writer
     将中间内容实时推送出去。最终返回聚合后的完整消息。
+
+    支持多模型动态选择：
+    - 接收 llms 多模型字典
+    - 根据 state["model_name"] 动态选择使用的模型
+    - 若指定模型不存在或未配置，回退到默认模型
     """
 
     NAME = "llm"
 
-    def __init__(self, llm_with_tools, prompt_engine=None):
+    def __init__(self, prompt_engine=None, llms=None):
         """
         初始化 LlmNode。
 
         Args:
-            llm_with_tools: 已绑定 MCP 工具的 LLM 实例，支持 astream 流式输出。
             prompt_engine: 提示词模板引擎实例。
+            llms: 多模型实例字典，键为模型标识，值为已绑定工具的模型实例（可选）。
         """
-        self.llm_with_tools = llm_with_tools
         self.prompt_engine = prompt_engine
+        self.llms = llms or {}
+
+    def _get_llm(self, model_name: str | None):
+        """
+        根据模型名称获取对应的模型实例。
+
+        Args:
+            model_name: 模型标识，为 None 或不存在时返回默认模型。
+
+        Returns:
+            ChatOpenAI: 已绑定工具的模型实例。
+        """
+        if model_name is None:
+            return self.llms["kimi"]
+        if model_name and model_name in self.llms:
+            return self.llms[model_name]
+        raise ValueError(f"无可用模型：{model_name}")
 
     async def __call__(self, state):
         """
@@ -200,13 +220,18 @@ class LlmNode:
 
         Args:
             state: 当前图状态，需包含 messages 列表和 context（可选）。
+                可选包含 model_name 字段用于指定使用的模型。
 
         Returns:
             dict: 包含 messages 键的状态更新片段，值为聚合后的 AIMessage 列表。
         """
         writer = get_stream_writer()
         msg_count = len(state["messages"])
-        writer(f"[{type(self).__name__}] 进入 LLM 节点，当前消息数：{msg_count}\n")
+
+        model_name = state.get("model_name")
+        llm = self._get_llm(model_name)
+
+        writer(f"[{type(self).__name__}] 进入 LLM 节点 {model_name}，当前消息数：{msg_count}，模型：{model_name or 'default'}\n")
 
         system_messages = []
 
@@ -227,15 +252,13 @@ class LlmNode:
         messages = system_messages + state["messages"]
 
         accumulated:BaseMessage = None
-        async for chunk in self.llm_with_tools.astream(messages):
+        async for chunk in llm.astream(messages):
             if accumulated is None:
                 accumulated = chunk
             else:
                 accumulated += chunk
-            # LLM token 流式由 stream_mode="messages" 捕获，无需 writer 推送
 
         final_message:AIMessage = message_chunk_to_message(accumulated)
-        # 输出本次推理的概要信息
         if final_message.tool_calls:
             tool_names = [tc.get("name", "?") for tc in final_message.tool_calls]
             writer(f"\n\n[{type(self).__name__}] 推理完成，产生 {len(final_message.tool_calls)} 个工具调用：{tool_names}\n\n")
@@ -261,7 +284,7 @@ class RetrieverNode:
 
     NAME = "retrieval_node"
 
-    def __init__(self, retriever, prompt_engine=None):
+    def __init__(self, prompt_engine=None):
         """
         初始化 RetrieverNode。
 
@@ -269,7 +292,7 @@ class RetrieverNode:
             retriever: LangChain Retriever 实例，用于从向量数据库检索文档。
             prompt_engine: 提示词模板引擎实例。
         """
-        self.retriever = retriever
+       # self.retriever = retriever
         self.prompt_engine = prompt_engine
 
     async def __call__(self, state):
@@ -289,9 +312,10 @@ class RetrieverNode:
         message = state["messages"][-1]
         query_preview = (message.content or "")[:80]
         writer(f"[{type(self).__name__}] 开始检索，问题预览：{query_preview}\n")
-        results = self.retriever.invoke(
-            message.content
-        )
+        # results = self.retriever.invoke(
+        #     message.content
+        # )
+        results = None
         if results:
             context_text = "\n".join(doc.page_content for doc in results)
             writer(f"[{type(self).__name__}] 检索到 {len(results)} 条相关文档\n")

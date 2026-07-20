@@ -56,7 +56,7 @@ watch(
             <path d="M2 12l10 5 10-5"/>
           </svg>
         </div>
-        <h1 class="font-mono text-2xl font-semibold tracking-wide text-gray-800">
+        <h1 class="font-mono text-2xl font-semibold tracking-wide text-black">
           有什么可以帮你？
         </h1>
         <p class="font-mono text-xs tracking-[0.18em] text-console-muted">
