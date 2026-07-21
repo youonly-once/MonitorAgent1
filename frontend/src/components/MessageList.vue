@@ -20,7 +20,7 @@ const pendingMessage = computed<ChatMessage | undefined>(() =>
 // 消息变化时自动滚到底部
 // 但有 pendingApproval 时不滚动，避免把刚输出的内容推下去干扰用户阅读
 watch(
-  () => props.messages.map((m) => `${m.id}:${m.content.length}`).join('|'),
+  () => props.messages.map((m) => `${m.id}:${m.content.length}:${m.reasoning?.length ?? 0}`).join('|'),
   async () => {
     if (pendingMessage.value) return  // 有审批卡片时，保持当前滚动位置
     await nextTick()

@@ -112,6 +112,8 @@ export async function resumeChat(
  * - 流自然结束但未收到 [DONE] → 视为中断
  */
 async function runSseStream(url: string, cb: StreamCallbacks, signal?: AbortSignal): Promise<void> {
+  const processChunk = createChunkParser(cb)
+
   try {
     const token = await getAccessToken()
     const headers: Record<string, string> = {}
@@ -138,6 +140,9 @@ async function runSseStream(url: string, cb: StreamCallbacks, signal?: AbortSign
     let buffer = ''
     let sawDone = false
     let totalText = ''
+
+    // 创建跨 chunk 的推理解析器（维护 pendingReasoning 状态）
+    const processChunk = createChunkParser(cb)
 
     while (true) {
       const { value, done } = await reader.read()
@@ -169,7 +174,7 @@ async function runSseStream(url: string, cb: StreamCallbacks, signal?: AbortSign
         const before = buffer.slice(0, evIdx)
         if (before) {
           totalText += before
-          const cleanBefore = processChunk(before, cb)
+          const cleanBefore = processChunk(before)
           if (cleanBefore) cb.onChunk?.(cleanBefore)
         }
         buffer = buffer.slice(endIdx + 2)
@@ -181,7 +186,7 @@ async function runSseStream(url: string, cb: StreamCallbacks, signal?: AbortSign
         const before = buffer.slice(0, doneIdx)
         if (before) {
           totalText += before
-          const cleanBefore = processChunk(before, cb)
+          const cleanBefore = processChunk(before)
           if (cleanBefore) cb.onChunk?.(cleanBefore)
         }
         sawDone = true
@@ -196,7 +201,7 @@ async function runSseStream(url: string, cb: StreamCallbacks, signal?: AbortSign
       if (safeCut > 0) {
         const chunk = buffer.slice(0, safeCut)
         totalText += chunk
-        const cleanChunk = processChunk(chunk, cb)
+        const cleanChunk = processChunk(chunk)
         if (cleanChunk) cb.onChunk?.(cleanChunk)
         buffer = buffer.slice(safeCut)
       }
@@ -205,14 +210,16 @@ async function runSseStream(url: string, cb: StreamCallbacks, signal?: AbortSign
     // 冲刷残余（非事件）
     if (buffer && !buffer.startsWith(THREAD_CREATED_PREFIX)) {
       totalText += buffer
-      const cleanTail = processChunk(buffer, cb)
+      const cleanTail = processChunk(buffer)
       if (cleanTail) cb.onChunk?.(cleanTail)
     }
 
     if (sawDone) {
       cb.onDone?.()
     } else {
-      cb.onInterrupt?.(totalText)
+      // 中断时也要剥离 [REASONING] 标签，避免弹窗显示原始标签
+      const cleanInterrupt = processChunk(totalText)
+      cb.onInterrupt?.(cleanInterrupt)
     }
   } catch (err) {
     if ((err as Error).name === 'AbortError') return
@@ -221,45 +228,68 @@ async function runSseStream(url: string, cb: StreamCallbacks, signal?: AbortSign
 }
 
 /**
- * 解析文本中的 [REASONING] 标签：
- * - 已闭合的 [REASONING]xxx[/REASONING] 段：从输出中剥离标签，xxx 通过 onReasoning 回调
- * - 未闭合的 [REASONING]xxx（等待结束标签）：xxx 也视为推理内容，等下一轮再处理
- * - 单独的 [/REASONING] 标签：作为普通文本输出（防御性处理）
+ * 创建跨 chunk 的推理内容解析器。
  *
- * @returns 应推送给 onChunk 的文本（不含 [REASONING] 标签）
+ * 状态机：
+ * - 正常状态：搜索 [REASONING] 开始标签
+ * - pending 状态：已遇到 [REASONING] 但未遇到 [/REASONING]，累积内容到 pendingReasoning
+ *
+ * 跨 chunk 场景示例：
+ *   chunk1: "[REASONING]推理中..."  → pendingReasoning = "推理中..."
+ *   chunk2: "...继续推理[/REASONING]" → pendingReasoning += "...继续推理"，触发 onReasoning
  */
-function processChunk(text: string, cb: StreamCallbacks): string {
-  let remaining = text
-  let output = ''
+function createChunkParser(cb: StreamCallbacks) {
+  let pendingReasoning = ''
 
-  while (remaining.length > 0) {
-    const startIdx = remaining.indexOf(REASONING_START)
-    if (startIdx === -1) {
-      output += remaining
-      break
+  return function processChunk(text: string): string {
+    let remaining = text
+    let output = ''
+
+    while (remaining.length > 0) {
+      if (pendingReasoning) {
+        // 正在等待 [/REASONING]
+        const endIdx = remaining.indexOf(REASONING_END)
+        if (endIdx === -1) {
+          // 仍未闭合，继续累积
+          pendingReasoning += remaining
+          break
+        }
+        // 找到结束标签，闭合推理段
+        pendingReasoning += remaining.slice(0, endIdx)
+        cb.onReasoning?.(pendingReasoning)
+        pendingReasoning = ''
+        remaining = remaining.slice(endIdx + REASONING_END.length)
+        continue
+      }
+
+      const startIdx = remaining.indexOf(REASONING_START)
+      if (startIdx === -1) {
+        output += remaining
+        break
+      }
+
+      // 推理标签前的普通内容
+      if (startIdx > 0) {
+        output += remaining.slice(0, startIdx)
+      }
+
+      // 跳过开始标签
+      const afterStart = remaining.slice(startIdx + REASONING_START.length)
+      const endIdx = afterStart.indexOf(REASONING_END)
+
+      if (endIdx === -1) {
+        // 推理段未闭合，进入 pending 状态
+        pendingReasoning = afterStart
+        break
+      }
+
+      // 完整的推理段（单 chunk 内闭合）
+      cb.onReasoning?.(afterStart.slice(0, endIdx))
+      remaining = afterStart.slice(endIdx + REASONING_END.length)
     }
 
-    // 推理标签前的普通内容
-    if (startIdx > 0) {
-      output += remaining.slice(0, startIdx)
-    }
-
-    // 跳过开始标签
-    const afterStart = remaining.slice(startIdx + REASONING_START.length)
-    const endIdx = afterStart.indexOf(REASONING_END)
-
-    if (endIdx === -1) {
-      // 推理段未闭合，作为推理内容
-      cb.onReasoning?.(afterStart)
-      break
-    }
-
-    // 完整的推理段
-    cb.onReasoning?.(afterStart.slice(0, endIdx))
-    remaining = afterStart.slice(endIdx + REASONING_END.length)
+    return output
   }
-
-  return output
 }
 
 /**
@@ -267,9 +297,9 @@ function processChunk(text: string, cb: StreamCallbacks): string {
  * 保留末尾可能是 "event:" 前缀的部分，避免截断事件块。
  */
 function findSafeCut(buffer: string): number {
-  // 检查 buffer 末尾是否含有 "event:" 或 "data: [DONE]" 的部分前缀，
-  // 避免截断事件块或结束标记导致解析失败。
-  const prefixes = ['event:', 'data: [DONE]']
+  // 检查 buffer 末尾是否含有 "event:"、"data: [DONE]" 或 "[/REASONING]" 的部分前缀，
+  // 避免截断事件块、结束标记或推理结束标签导致解析失败。
+  const prefixes = ['event:', 'data: [DONE]', REASONING_END]
   for (const prefix of prefixes) {
     for (let i = 1; i < prefix.length; i++) {
       const tail = prefix.slice(0, i)
