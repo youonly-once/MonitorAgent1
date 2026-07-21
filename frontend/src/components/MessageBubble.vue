@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { ChatMessage } from '@/types/message'
 import { renderMarkdown } from '@/utils/markdown'
 
@@ -10,6 +10,9 @@ const props = defineProps<{
 const isUser = computed(() => props.message.role === 'user')
 const isAi = computed(() => props.message.role === 'ai')
 const isSystem = computed(() => props.message.role === 'system')
+
+/** 推理内容展开/折叠状态（默认展开） */
+const showReasoning = ref(true)
 
 const wrapperClass = computed(() => {
   // 系统消息居中
@@ -42,6 +45,12 @@ const renderedHtml = computed(() => {
   if (!isAi.value || !props.message.content) return ''
   return renderMarkdown(props.message.content, props.message.streaming)
 })
+
+/** 推理内容以纯文本展示（不经过 Markdown 渲染） */
+const reasoningText = computed(() => props.message.reasoning || '')
+
+/** 是否有推理内容 */
+const hasReasoning = computed(() => Boolean(props.message.reasoning))
 </script>
 
 <template>
@@ -65,6 +74,36 @@ const renderedHtml = computed(() => {
             :class="isUser ? 'self-end' : 'self-start'">
         {{ roleLabel }}
       </span>
+      
+      <!-- 推理内容区域（仅 AI 消息且存在推理内容时显示，位于内容气泡上方） -->
+      <div
+        v-if="isAi && hasReasoning"
+        class="w-full max-w-full break-words rounded border border-gray-200 bg-gray-50/60 px-3 py-2"
+      >
+        <button
+          type="button"
+          class="flex w-full items-center gap-1.5 font-mono text-xs text-gray-500 hover:text-gray-700"
+          @click="showReasoning = !showReasoning"
+        >
+          <svg
+            class="h-3.5 w-3.5 transition-transform duration-200"
+            :class="{ 'rotate-90': showReasoning }"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            viewBox="0 0 24 24"
+          >
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+          </svg>
+          <span>{{ showReasoning ? '隐藏推理' : '显示推理' }}</span>
+        </button>
+        <div
+          v-if="showReasoning"
+          class="mt-2 text-xs text-gray-600 reasoning-content"
+        >{{ reasoningText }}</div>
+      </div>
+      
+      <!-- 消息内容气泡 -->
       <div
         class="max-w-full break-words px-3.5 py-2 text-sm leading-snug"
         :class="[
@@ -88,6 +127,13 @@ const renderedHtml = computed(() => {
 </template>
 
 <style scoped>
+/* 推理内容样式（小字体、灰色、可折叠） */
+.reasoning-content {
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.5;
+}
+
 /* Markdown 渲染样式 —— 浅色主题 */
 .markdown-body :deep(h1),
 .markdown-body :deep(h2),

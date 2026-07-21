@@ -212,6 +212,10 @@ async def get_available_models(
     """
     models = []
     for model_key, llm_config in settings.llms.items():
+        if model_key == "default_llm":
+            continue
+        if isinstance(llm_config, str):
+            continue
         models.append({
             "id": model_key,
             "name": llm_config.model,

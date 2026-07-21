@@ -16,6 +16,8 @@ export interface ChatMessage {
   toolArgs?: string
   /** 错误消息标记 */
   isError?: boolean
+  /** 推理内容（Ollama reasoning 模式） */
+  reasoning?: string
 }
 
 // SSE 连接状态

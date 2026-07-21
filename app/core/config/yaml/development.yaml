@@ -2,7 +2,7 @@
 # 多模型配置
 # provider 可选：openai（默认，OpenAI 兼容） / dashscope / ollama / anthropic / google
 llms:
-  default_llm: kimi
+  default_llm: ollama_qwen3.5:9b
   # Kimi 模型（代码能力强，OpenAI 兼容）
   kimi:
     provider: openai
@@ -22,13 +22,14 @@ llms:
     }
 
   # 本地 Ollama 示例：取消下方注释并启动 ollama 服务即可使用
-  ollama_llama3:
+  ollama_qwen3.5:9b:
      provider: ollama
-     model: llama3.1
+     model: qwen3.5:9b
      base_url: http://localhost:11434
      streaming: true
      temperature: 0.7
      max_tokens: 4096
+     reasoning: true
 
 # MCP 服务
 mcp_servers:

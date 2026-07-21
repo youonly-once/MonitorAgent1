@@ -108,6 +108,9 @@ async function handleSend(text: string) {
       onChunk: (chunk) => {
         aiMsg.content += chunk
       },
+      onReasoning: (reasoning) => {
+        aiMsg.reasoning = (aiMsg.reasoning || '') + reasoning
+      },
       onThreadCreated: (thread) => {
         // 新会话首次创建后：替换 URL（不留浏览历史）+ 通知 sidebar
         router.replace({ name: 'chat-thread', params: { threadId: thread.id } })
@@ -180,6 +183,9 @@ async function handleResume(approved: boolean) {
     {
       onChunk: (chunk) => {
         aiMsg.content += chunk
+      },
+      onReasoning: (reasoning) => {
+        aiMsg.reasoning = (aiMsg.reasoning || '') + reasoning
       },
       onInterrupt: (rawText) => {
         aiMsg.streaming = false

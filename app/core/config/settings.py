@@ -72,7 +72,7 @@ class LLMConfig(BaseModel):
     streaming: bool = True
     temperature: float = 0.7
     max_tokens: int = 4096
-    reasoning: dict | None = None
+    reasoning: dict | bool | None = None
     stream_options: dict | None = None
     extra_body: dict | None = None
     model_kwargs: dict = {}

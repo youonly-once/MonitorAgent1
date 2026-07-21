@@ -98,12 +98,7 @@ def _build_dashscope(config) -> BaseChatModel:
     from langchain_community.chat_models.tongyi import ChatTongyi
 
     return ChatTongyi(
-        model=config.model,
-        dashscope_api_key=config.api_key,
-        streaming=config.streaming,
-        temperature=config.temperature,
-        max_tokens=config.max_tokens,
-        model_kwargs=config.model_kwargs,
+        **config.model_dump(exclude_none=True)
     )
 
 
@@ -124,11 +119,7 @@ def _build_ollama(config) -> BaseChatModel:
     from langchain_ollama import ChatOllama
 
     return ChatOllama(
-        model=config.model,
-        base_url=config.base_url or "http://localhost:11434",
-        streaming=config.streaming,
-        temperature=config.temperature,
-        num_predict=config.max_tokens,
+        **config.model_dump(exclude_none=True)
     )
 
 
@@ -146,12 +137,7 @@ def _build_anthropic(config) -> BaseChatModel:
     from langchain_anthropic import ChatAnthropic
 
     return ChatAnthropic(
-        model=config.model,
-        api_key=config.api_key,
-        streaming=config.streaming,
-        temperature=config.temperature,
-        max_tokens=config.max_tokens,
-        model_kwargs=config.model_kwargs,
+        **config.model_dump(exclude_none=True)
     )
 
 

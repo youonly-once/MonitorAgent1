@@ -11,6 +11,8 @@ import { getAccessToken } from '@/stores/auth'
 
 const DONE_MARKER = 'data: [DONE]'
 const THREAD_CREATED_PREFIX = 'event: thread_created'
+const REASONING_START = '[REASONING]'
+const REASONING_END = '[/REASONING]'
 
 /** 可用模型信息 */
 export interface AvailableModel {
@@ -24,8 +26,10 @@ export interface AvailableModel {
 }
 
 export interface StreamCallbacks {
-  /** 收到一段文本 chunk */
+  /** 收到一段文本 chunk（已剥离 [REASONING] 标签） */
   onChunk?: (text: string) => void
+  /** 收到推理内容（[REASONING]...[/REASONING] 内部文本） */
+  onReasoning?: (text: string) => void
   /** 收到中断提示文本（工具待确认） */
   onInterrupt?: (text: string) => void
   /** 流正常结束 */
@@ -159,7 +163,8 @@ async function runSseStream(url: string, cb: StreamCallbacks, signal?: AbortSign
         const before = buffer.slice(0, evIdx)
         if (before) {
           totalText += before
-          cb.onChunk?.(before)
+          const cleanBefore = processChunk(before, cb)
+          if (cleanBefore) cb.onChunk?.(cleanBefore)
         }
         buffer = buffer.slice(endIdx + 2)
       }
@@ -170,7 +175,8 @@ async function runSseStream(url: string, cb: StreamCallbacks, signal?: AbortSign
         const before = buffer.slice(0, doneIdx)
         if (before) {
           totalText += before
-          cb.onChunk?.(before)
+          const cleanBefore = processChunk(before, cb)
+          if (cleanBefore) cb.onChunk?.(cleanBefore)
         }
         sawDone = true
         buffer = ''
@@ -179,12 +185,13 @@ async function runSseStream(url: string, cb: StreamCallbacks, signal?: AbortSign
 
       // 把 buffer 整体当作 chunk 推送
       // 注意：保留 buffer 末尾的潜在不完整事件前缀，避免误推送
-      // 简单策略：若 buffer 末尾包含 "event:" 的部分前缀，保留之
+      // 简单策略：若 buffer 末尾含有 "event:" 的部分前缀，保留之
       const safeCut = findSafeCut(buffer)
       if (safeCut > 0) {
         const chunk = buffer.slice(0, safeCut)
         totalText += chunk
-        cb.onChunk?.(chunk)
+        const cleanChunk = processChunk(chunk, cb)
+        if (cleanChunk) cb.onChunk?.(cleanChunk)
         buffer = buffer.slice(safeCut)
       }
     }
@@ -192,7 +199,8 @@ async function runSseStream(url: string, cb: StreamCallbacks, signal?: AbortSign
     // 冲刷残余（非事件）
     if (buffer && !buffer.startsWith(THREAD_CREATED_PREFIX)) {
       totalText += buffer
-      cb.onChunk?.(buffer)
+      const cleanTail = processChunk(buffer, cb)
+      if (cleanTail) cb.onChunk?.(cleanTail)
     }
 
     if (sawDone) {
@@ -204,6 +212,48 @@ async function runSseStream(url: string, cb: StreamCallbacks, signal?: AbortSign
     if ((err as Error).name === 'AbortError') return
     cb.onError?.(err as Error)
   }
+}
+
+/**
+ * 解析文本中的 [REASONING] 标签：
+ * - 已闭合的 [REASONING]xxx[/REASONING] 段：从输出中剥离标签，xxx 通过 onReasoning 回调
+ * - 未闭合的 [REASONING]xxx（等待结束标签）：xxx 也视为推理内容，等下一轮再处理
+ * - 单独的 [/REASONING] 标签：作为普通文本输出（防御性处理）
+ *
+ * @returns 应推送给 onChunk 的文本（不含 [REASONING] 标签）
+ */
+function processChunk(text: string, cb: StreamCallbacks): string {
+  let remaining = text
+  let output = ''
+
+  while (remaining.length > 0) {
+    const startIdx = remaining.indexOf(REASONING_START)
+    if (startIdx === -1) {
+      output += remaining
+      break
+    }
+
+    // 推理标签前的普通内容
+    if (startIdx > 0) {
+      output += remaining.slice(0, startIdx)
+    }
+
+    // 跳过开始标签
+    const afterStart = remaining.slice(startIdx + REASONING_START.length)
+    const endIdx = afterStart.indexOf(REASONING_END)
+
+    if (endIdx === -1) {
+      // 推理段未闭合，作为推理内容
+      cb.onReasoning?.(afterStart)
+      break
+    }
+
+    // 完整的推理段
+    cb.onReasoning?.(afterStart.slice(0, endIdx))
+    remaining = afterStart.slice(endIdx + REASONING_END.length)
+  }
+
+  return output
 }
 
 /**

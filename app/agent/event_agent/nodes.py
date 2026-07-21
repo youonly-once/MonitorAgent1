@@ -257,7 +257,11 @@ class LlmNode:
                 accumulated = chunk
             else:
                 accumulated += chunk
-
+            # 输出推理内容（Ollama reasoning 模式）
+            if hasattr(chunk, 'additional_kwargs') and chunk.additional_kwargs:
+                reasoning = chunk.additional_kwargs.get("reasoning_content")
+                if reasoning:
+                    writer(f"[REASONING]{reasoning}[/REASONING]")
         final_message:AIMessage = message_chunk_to_message(accumulated)
         if final_message.tool_calls:
             tool_names = [tc.get("name", "?") for tc in final_message.tool_calls]
