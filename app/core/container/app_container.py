@@ -70,7 +70,7 @@ class AppContainer(containers.DeclarativeContainer):
         AgentContainer,
         mcp_tools=mcp_container.mcp_tools,
         checkpointer=db_container.checkpointer,
-        #retriever=rag_container.retriever,
+        retriever=rag_container.retriever,
         prompt_engine=llm_container.prompt_engine,
         llms=llm_container.llms,
     )

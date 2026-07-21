@@ -32,7 +32,7 @@ class AgentContainer(containers.DeclarativeContainer):
 
     mcp_tools = providers.Dependency()
     checkpointer = providers.Dependency()
-    #retriever = providers.Dependency()
+    retriever = providers.Dependency()
     prompt_engine = providers.Dependency()
     llms = providers.Dependency()
 
@@ -40,7 +40,7 @@ class AgentContainer(containers.DeclarativeContainer):
         create_event_graph,
         mcp_tools=mcp_tools,
         checkpointer=checkpointer,
-        #retriever=retriever,
         prompt_engine=prompt_engine,
         llms=llms,
+        retriever = retriever
     )

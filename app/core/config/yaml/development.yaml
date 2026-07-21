@@ -30,6 +30,14 @@ llms:
      temperature: 0.7
      max_tokens: 4096
      reasoning: true
+#embedding:
+#  provider: ollama
+#  model_name: qwen3-embedding:8b
+#  base_url: http://2ec0f577.r15.cpolar.top
+embedding:
+  provider: dashscope
+  model_name: qwen3.7-text-embedding
+  api_key: sk-98220bde55ee41b091cbe5ee20db520c
 
 # MCP 服务
 mcp_servers:
@@ -56,13 +64,16 @@ API_PORT: 8000
 
 
 # 向量数据库（milvus / chroma）
-VECTOR_STORE_TYPE: chroma
+VECTOR_STORE_TYPE: milvus
 
 # Retriever 检索参数
-RETRIEVER_TOP_K: 3
-RETRIEVER_SCORE_THRESHOLD: 0.7
+RETRIEVER_TOP_K: 5
+RETRIEVER_SCORE_THRESHOLD: 0.5
 
 # Milvus
+# 本地文件模式：配置 MILVUS_URI 使用 Milvus Lite（推荐开发环境）
+# 远程服务模式：注释掉 MILVUS_URI，使用 MILVUS_HOST 和 MILVUS_PORT
+MILVUS_URI: ./data/rag.db
 MILVUS_HOST: localhost
 MILVUS_PORT: 19530
 MILVUS_COLLECTION_NAME: iot_agent_docs

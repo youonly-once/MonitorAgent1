@@ -77,6 +77,29 @@ class LLMConfig(BaseModel):
     extra_body: dict | None = None
     model_kwargs: dict = {}
 
+
+class EmbeddingConfig(BaseModel):
+    """
+    嵌入模型配置。
+
+    Attributes:
+        provider: 嵌入模型提供方，支持：
+            - "ollama"：本地 Ollama 服务（langchain_ollama.OllamaEmbeddings），默认。
+            - "dashscope"：阿里云 DashScope（langchain_community.embeddings.DashScopeEmbeddings）。
+            - "openai"：OpenAI 官方或兼容服务（langchain_openai.OpenAIEmbeddings）。
+            - "sentence_transformers"：Sentence Transformers（langchain_community.embeddings.SentenceTransformerEmbeddings）。
+        model_name: 嵌入模型名称（如 qwen3-embedding:8b, text-embedding-3-small）。
+        base_url: API 基础 URL，可为 None（使用默认 URL）。
+        api_key: API 密钥，可为 None（Ollama 本地服务不需要）。
+        model_kwargs: 模型额外参数字典。
+    """
+    provider: str = "ollama"
+    model_name: str = "qwen3-embedding:8b"
+    base_url: str | None = None
+    api_key: str | None = None
+    model_kwargs: dict = {}
+
+
 class Settings(BaseSettings):
     """
     全局应用配置类。
@@ -84,6 +107,7 @@ class Settings(BaseSettings):
     Attributes:
         dashscope_api_key: 阿里云 DashScope（通义千问）API 密钥，作为默认密钥。
         llms: 多模型配置字典，键为模型标识，值为 LLMConfig 配置对象或字符串（default_llm 指向默认模型）。
+        embedding: 嵌入模型配置，支持 ollama / dashscope / openai / sentence_transformers。
         mcp_servers: MCP 服务器映射，键为服务标识，值为连接配置。
         CHECKPOINTER_TYPE: LangGraph 检查点类型，支持 memory / sqlite / postgres。
         SQLITE_PATH: SQLite 数据库文件路径。
@@ -101,6 +125,8 @@ class Settings(BaseSettings):
     """
     # 大模型
     llms: dict[str, LLMConfig|str] = {}
+    # 嵌入模型
+    embedding: EmbeddingConfig = EmbeddingConfig()
     # MCP服务
     mcp_servers: dict[str, MCPServerConfig]
     # LangGraph checkpoint
@@ -114,10 +140,11 @@ class Settings(BaseSettings):
     VECTOR_STORE_TYPE: str = "milvus"
     # Retriever 检索参数
     RETRIEVER_TOP_K: int = 3
-    RETRIEVER_SCORE_THRESHOLD: float = 0.7
+    RETRIEVER_SCORE_THRESHOLD: float = 0.1
     # Milvus 向量数据库
     MILVUS_HOST: str = "localhost"
     MILVUS_PORT: int = 19530
+    MILVUS_URI: str = "./data/rag.db"
     MILVUS_COLLECTION_NAME: str = "iot_agent_docs"
     # Chroma 向量数据库
     CHROMA_PERSIST_DIRECTORY: str = "./data/chroma"

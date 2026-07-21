@@ -288,7 +288,7 @@ class RetrieverNode:
 
     NAME = "retrieval_node"
 
-    def __init__(self, prompt_engine=None):
+    def __init__(self, retriever,prompt_engine=None):
         """
         初始化 RetrieverNode。
 
@@ -296,7 +296,7 @@ class RetrieverNode:
             retriever: LangChain Retriever 实例，用于从向量数据库检索文档。
             prompt_engine: 提示词模板引擎实例。
         """
-       # self.retriever = retriever
+        self.retriever = retriever
         self.prompt_engine = prompt_engine
 
     async def __call__(self, state):
@@ -316,10 +316,9 @@ class RetrieverNode:
         message = state["messages"][-1]
         query_preview = (message.content or "")[:80]
         writer(f"[{type(self).__name__}] 开始检索，问题预览：{query_preview}\n")
-        # results = self.retriever.invoke(
-        #     message.content
-        # )
-        results = None
+        results = self.retriever.invoke(
+            message.content
+        )
         if results:
             context_text = "\n".join(doc.page_content for doc in results)
             writer(f"[{type(self).__name__}] 检索到 {len(results)} 条相关文档\n")

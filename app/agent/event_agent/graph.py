@@ -14,8 +14,7 @@ tool -> llm
 - 默认模型作为回退选项
 """
 
-from langchain_core.messages import HumanMessage
-from langgraph.constants import START,END
+from langgraph.constants import START, END
 from langgraph.graph import StateGraph
 
 from .nodes import LlmNode, ConfirmNode, RetrieverNode, ToolExecutorNode
@@ -23,7 +22,7 @@ from .router import create_tool_router, create_confirm_router
 from .state import EventState
 
 
-def create_event_graph(mcp_tools, checkpointer, prompt_engine, llms):
+def create_event_graph(mcp_tools, checkpointer, prompt_engine, llms,retriever):
     """
     创建并编译 Event Agent 的状态图。
 
@@ -42,7 +41,7 @@ def create_event_graph(mcp_tools, checkpointer, prompt_engine, llms):
 
     llm_node = LlmNode( prompt_engine, llms=llms)
     confirm_node = ConfirmNode( prompt_engine)
-    retrieval_node = RetrieverNode( prompt_engine)
+    retrieval_node = RetrieverNode(retriever=retriever, prompt_engine=prompt_engine)
     executor_node = ToolExecutorNode(mcp_tools)
 
     builder.add_node(RetrieverNode.NAME, retrieval_node)
