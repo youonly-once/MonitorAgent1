@@ -191,7 +191,7 @@ async def resume(
     return await chat_service.agent_stream_output(result, thread_id)
 
 
-@router.get("/models", response_model=list[dict])
+@router.get("/models")
 @inject
 async def get_available_models(
     current_user: User = Depends(get_current_user),
@@ -207,10 +207,13 @@ async def get_available_models(
         settings: 应用配置实例。
 
     Returns:
-        list[dict]: 模型列表，每项包含 id（配置键）、name（模型名）、provider、
-            base_url、temperature、max_tokens 等信息。
+        dict: 包含 models 列表和 default_model 字段。
+            models: 模型列表，每项包含 id（配置键）、name（模型名）、provider、
+                base_url、temperature、max_tokens 等信息。
+            default_model: 默认模型的 ID。
     """
     models = []
+    default_model = settings.llms.get("default_llm", "")
     for model_key, llm_config in settings.llms.items():
         if model_key == "default_llm":
             continue
@@ -225,4 +228,4 @@ async def get_available_models(
             "max_tokens": llm_config.max_tokens,
             "streaming": llm_config.streaming,
         })
-    return models
+    return {"models": models, "default_model": default_model}

@@ -25,6 +25,12 @@ export interface AvailableModel {
   streaming: boolean
 }
 
+/** 模型列表响应 */
+export interface ModelsResponse {
+  models: AvailableModel[]
+  default_model: string
+}
+
 export interface StreamCallbacks {
   /** 收到一段文本 chunk（已剥离 [REASONING] 标签） */
   onChunk?: (text: string) => void
@@ -68,7 +74,7 @@ export async function streamChat(
  * 获取当前可用的模型列表。
  * 调用 GET /agent/models
  */
-export async function fetchAvailableModels(): Promise<AvailableModel[]> {
+export async function fetchAvailableModels(): Promise<ModelsResponse> {
   const token = await getAccessToken()
   const headers: Record<string, string> = {}
   if (token) headers['Authorization'] = `Bearer ${token}`

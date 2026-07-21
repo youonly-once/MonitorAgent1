@@ -2,7 +2,7 @@
 // 使用 Vue 3 ref + 模块级单例，与 useThreads 模式保持一致
 
 import { ref } from 'vue'
-import { fetchAvailableModels, type AvailableModel } from '@/api/agent'
+import { fetchAvailableModels, type AvailableModel, type ModelsResponse } from '@/api/agent'
 
 const availableModels = ref<AvailableModel[]>([])
 const selectedModel = ref<string>('')
@@ -14,7 +14,12 @@ async function loadModels(force = false): Promise<void> {
   if (loaded.value && !force) return
   loading.value = true
   try {
-    availableModels.value = await fetchAvailableModels()
+    const response: ModelsResponse = await fetchAvailableModels()
+    availableModels.value = response.models
+    // 自动设置默认模型（如果未选择过）
+    if (!selectedModel.value && response.default_model) {
+      selectedModel.value = response.default_model
+    }
     loaded.value = true
   } catch (err) {
     console.error('加载模型列表失败：', err)

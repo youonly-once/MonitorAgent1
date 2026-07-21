@@ -22,6 +22,13 @@ const status = ref<ConnStatus>('idle')
 const loadingHistory = ref(false)
 const modelMenuOpen = ref(false)
 
+/** 当前选中模型的显示名称 */
+const selectedModelName = computed(() => {
+  if (!selectedModel.value) return 'Model'
+  const model = availableModels.value.find((m) => m.id === selectedModel.value)
+  return model ? model.name : selectedModel.value
+})
+
 function selectModel(id: string) {
   selectedModel.value = id
   modelMenuOpen.value = false
@@ -228,7 +235,7 @@ async function handleResume(approved: boolean) {
         class="inline-flex items-center gap-1.5 rounded-full border border-transparent bg-console-panel/60 px-3.5 py-1.5 font-mono text-sm text-black transition hover:bg-console-panel hover:text-black focus:outline-none"
         @click="modelMenuOpen = !modelMenuOpen"
       >
-        <span>{{ selectedModel ? selectedModel : 'Model' }}</span>
+        <span>{{ selectedModelName }}</span>
         <svg
           class="h-4 w-4 text-gray-400 transition-transform duration-200"
           :class="{ 'rotate-180': modelMenuOpen }"
