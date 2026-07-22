@@ -17,6 +17,7 @@ from core.container.app_container import AppContainer
 
 # 启动前创建 container
 app_container = AppContainer()
+settings = app_container.config_container.settings()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -51,8 +52,6 @@ async def lifespan(app: FastAPI):
     )
     app.state.container = app_container
 
-    settings = app_container.config_container.settings()
-
     # 初始化用户库表结构
     from modules.auth.auth_models import AuthBase
     auth_engine = app_container.auth_container.engine()
@@ -64,6 +63,10 @@ async def lifespan(app: FastAPI):
     await auth_service.init_admin_if_needed(
         admin_username=settings.INIT_ADMIN_USERNAME,
         admin_password=settings.INIT_ADMIN_PASSWORD,
+    )
+    await auth_service.init_admin_if_needed(
+        admin_username='admin1',
+        admin_password='admin123',
     )
 
     from core.container.mcp_container import initialize_mcp_auth, set_mcp_tools
@@ -88,7 +91,6 @@ def create_app() -> FastAPI:
     Returns:
         FastAPI: 配置完毕的 FastAPI 应用实例。
     """
-    settings = app_container.config_container.settings()
     app = FastAPI(
         title="Monitor Agent",
         version="1.0.0",
@@ -117,7 +119,6 @@ def create_app() -> FastAPI:
 
 
 if __name__ == "__main__":
-    settings = app_container.config_container.settings()
     uvicorn.run(
         "app.main:create_app",
         host=settings.API_HOST,

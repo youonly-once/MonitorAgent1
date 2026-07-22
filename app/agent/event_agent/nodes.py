@@ -324,7 +324,7 @@ class RetrieverNode:
         message = state["messages"][-1]
         query_preview = (message.content or "")[:80]
         writer(f"[{type(self).__name__}] 开始检索，问题预览：{query_preview}\n")
-        results = self.retriever.invoke(
+        results = await self.retriever.ainvoke(
             message.content
         )
         if results:

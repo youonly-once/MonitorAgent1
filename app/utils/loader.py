@@ -4,7 +4,6 @@
 提供 YAML 文件的安全读取能力，供 Settings 初始化时调用。
 """
 
-# config/loader.py
 
 import yaml
 

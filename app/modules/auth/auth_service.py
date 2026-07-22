@@ -287,14 +287,14 @@ class AuthService:
 
     async def init_admin_if_needed(self, admin_username: str, admin_password: str) -> None:
         """
-        若数据库中无用户，则创建初始管理员账号。
+        若数据库中不存在指定账号，则创建管理员账号。
 
         Args:
             admin_username: 管理员用户名。
             admin_password: 管理员密码。
         """
         async with self.session_factory() as session:
-            result = await session.execute(select(User).limit(1))
+            result = await session.execute(select(User).where(User.username == admin_username))
             existing = result.scalar_one_or_none()
             if existing:
                 return

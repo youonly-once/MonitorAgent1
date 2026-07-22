@@ -20,6 +20,7 @@ tool -> llm
 from langgraph.constants import START, END
 from langgraph.graph import StateGraph
 
+from utils.image_util import display_graph
 from .nodes import (
     LlmNode,
     ConfirmNode,
@@ -114,6 +115,6 @@ def create_event_graph(
 
     builder.add_edge(ToolExecutorNode.NAME, LlmNode.NAME)
 
-    return builder.compile(
-        checkpointer=checkpointer
-    )
+    builder_compile = builder.compile(checkpointer=checkpointer)
+    display_graph(builder_compile)
+    return builder_compile
