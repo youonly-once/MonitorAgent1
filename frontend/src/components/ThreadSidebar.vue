@@ -3,6 +3,10 @@ import { onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useThreads } from '@/composables/useThreads'
 
+const emit = defineEmits<{
+  (e: 'select'): void
+}>()
+
 const route = useRoute()
 const router = useRouter()
 const { threads, loading, loadThreads, removeThread } = useThreads()
@@ -17,11 +21,13 @@ function isActive(id: string): boolean {
 
 function newChat() {
   router.push('/chat')
+  emit('select')
 }
 
 async function selectThread(id: string) {
   if (isActive(id)) return
   router.push(`/chat/${id}`)
+  emit('select')
 }
 
 async function onDelete(id: string, e: Event) {
