@@ -18,6 +18,10 @@ export default defineConfig({
     },
   },
   server: {
+       allowedHosts: [
+      '44bd8eb0.r15.cpolar.top'
+    ],
+      host: true,
     port: 5173,
     proxy: {
       // 将 /agent 请求代理到 FastAPI 后端，避免浏览器跨域

@@ -58,6 +58,13 @@ class LLMConfig(BaseModel):
         streaming: 是否启用流式输出，默认 True。
         temperature: 温度参数，控制输出随机性，默认 0.7。
         max_tokens: 最大输出 token 数，默认 4096。
+        max_context_tokens: 模型支持的最大上下文窗口 token 数。
+            启用上下文压缩时，router 会基于此值 + max_tokens 计算触发阈值。
+            留空时使用 fallback（128000）。
+        compact_threshold_ratio: 触发压缩的阈值比例，默认 0.85。
+            实际触发阈值 = (max_context_tokens - max_tokens) * ratio，
+            预留出 max_tokens 给模型输出。
+        keep_last_messages: 压缩时始终保留的最近消息条数，默认 4。
         reasoning: OpenAI Reasoning API 参数，仅用于 OpenAI 标准模型。
             effort: 推理努力程度，可选 "low", "medium", "high"，默认 None。
             summary: 摘要类型，可选 "auto", "concise", "detailed"，默认 "auto"。
@@ -72,6 +79,9 @@ class LLMConfig(BaseModel):
     streaming: bool = True
     temperature: float = 0.7
     max_tokens: int = 4096
+    max_context_tokens: int = 128000
+    compact_threshold_ratio: float = 0.85
+    keep_last_messages: int = 4
     reasoning: dict | bool | None = None
     stream_options: dict | None = None
     extra_body: dict | None = None

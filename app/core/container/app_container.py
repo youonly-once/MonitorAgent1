@@ -73,6 +73,7 @@ class AppContainer(containers.DeclarativeContainer):
         retriever=rag_container.retriever,
         prompt_engine=llm_container.prompt_engine,
         llms=llm_container.llms,
+        settings=config_container.settings,
     )
 
     # ── 业务层 ────────────────────────────────────────────────

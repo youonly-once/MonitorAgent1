@@ -206,11 +206,21 @@ class ChatService:
                 state = await self.graph.aget_state(config)
                 interrupted = state and hasattr(state, 'interrupts') and state.interrupts
                 if interrupted:
+                    # 中断场景下同样要把 thread_id 推给前端，
+                    # 否则新会话首次触发工具审批时 handleResume 拿不到 thread_id
+                    if is_new_thread and self.thread_service and user_id:
+                        thread = await self._try_create_thread(user_id, thread_id, first_msg)
+                        if thread:
+                            payload = json.dumps({
+                                "id": thread.id,
+                                "title": thread.title,
+                                "created_at": thread.created_at.isoformat() if thread.created_at else None,
+                                "updated_at": thread.updated_at.isoformat() if thread.updated_at else None,
+                            }, ensure_ascii=False)
+                            yield f"event: thread_created\ndata: {payload}\n\n"
+
                     interrupt_data = state.interrupts[-1].value
                     yield interrupt_data['content']
-                    # 中断场景也要创建 thread 记录（已发生对话）
-                    if is_new_thread and self.thread_service and user_id:
-                        await self._try_create_thread(user_id, thread_id, first_msg)
                     return
 
                 # 正常结束：若是新会话，创建 thread 记录并推送 thread_created 事件
@@ -273,6 +283,10 @@ class ChatService:
         """
         从 checkpointer 拉取指定会话的全部消息。
 
+        策略：遍历 state_history 中的所有 checkpoint，逆序收集消息，
+        通过 id 去重。这样即使 ContextCompactNode 压缩了当前 state，
+        历史 checkpoint 中仍保留完整原始消息。
+
         不做权限校验（由 API 层负责），只负责读 LangGraph 状态。
 
         Args:
@@ -281,17 +295,23 @@ class ChatService:
         Returns:
             list[dict]: 消息列表，每项含 role / content 字段。
         """
+        from collections import deque
         from langchain_core.messages import (
             AIMessage, HumanMessage, SystemMessage, ToolMessage,
         )
 
         config = {"configurable": {"thread_id": thread_id}}
-        state = await self.graph.aget_state(config)
-        if not state or not state.values:
-            return []
-        messages = state.values.get("messages", [])
-        result = []
-        for m in messages:
+
+        def _message_to_dict(m):
+            """将单条消息转换为前端展示的 dict，返回 None 表示应跳过。"""
+            content = getattr(m, "content", "") or ""
+
+            # 过滤压缩摘要消息
+            if isinstance(content, str) and content.startswith(
+                "以下是更早对话的摘要"
+            ):
+                return None
+
             if isinstance(m, HumanMessage):
                 role = "user"
             elif isinstance(m, AIMessage):
@@ -299,14 +319,11 @@ class ChatService:
             elif isinstance(m, SystemMessage):
                 role = "system"
             elif isinstance(m, ToolMessage):
-                # 工具消息通常不直接展示给用户，跳过
-                continue
+                return None
             else:
                 role = "system"
 
-            content = m.content
             if isinstance(content, list):
-                # 部分 LLM 返回的 content 是 list of dict
                 content = "".join(
                     item.get("text", "") if isinstance(item, dict) else str(item)
                     for item in content
@@ -316,12 +333,48 @@ class ChatService:
 
             # 跳过空内容的 AIMessage（如纯工具调用）
             if role == "ai" and not content:
-                continue
+                return None
 
-            result.append({
-                "role": role,
-                "content": content,
-            })
+            return {"role": role, "content": content}
+
+        # 优先从 state_history 聚合完整历史
+        try:
+            result = deque()
+            seen_ids = set()
+
+            async for snap in self.graph.aget_state_history(config):
+                messages = snap.values.get("messages", []) if snap.values else []
+                # 逆序遍历，先处理新消息、后处理旧消息
+                for m in reversed(messages):
+                    mid = getattr(m, "id", None)
+                    if not mid or mid in seen_ids:
+                        continue
+                    seen_ids.add(mid)
+                    item = _message_to_dict(m)
+                    if item is not None:
+                        result.appendleft(item)
+
+            return list(result)
+        except Exception:
+            logger.exception(
+                "遍历 state_history 失败，回退到当前 state: thread_id=%s", thread_id
+            )
+
+        # 回退：从当前 state 快照读取（压缩后可能丢失早期消息）
+        state = await self.graph.aget_state(config)
+        if not state or not state.values:
+            return []
+        messages = state.values.get("messages", [])
+        result = []
+        seen_ids = set()
+        for m in messages:
+            mid = getattr(m, "id", None)
+            if not mid or mid in seen_ids:
+                continue
+            seen_ids.add(mid)
+            item = _message_to_dict(m)
+            if item is not None:
+                result.append(item)
         return result
 
     async def delete_thread_state(self, thread_id: str) -> None:

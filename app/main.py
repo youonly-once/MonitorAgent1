@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 
 import uvicorn
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from agent.tools.common import get_common_tools
 from agent.tools.weather import get_temperature, get_humidity
@@ -100,6 +101,17 @@ def create_app() -> FastAPI:
     app.include_router(auth_router)
     app.include_router(chat_router)
     app.include_router(thread_router)
+
+    # 配置 CORS，允许前端跨域访问
+    # 生产环境建议改为具体的域名，如 ["https://your-domain.com"]
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
     return app
 
 
