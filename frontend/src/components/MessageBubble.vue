@@ -78,7 +78,7 @@ const hasReasoning = computed(() => Boolean(props.message.reasoning))
       <!-- 推理内容区域（仅 AI 消息且存在推理内容时显示，位于内容气泡上方） -->
       <div
         v-if="isAi && hasReasoning"
-        class="w-full max-w-full break-words rounded border border-gray-200 bg-gray-50/60 px-3 py-2"
+        class="w-full break-words rounded border border-gray-200 bg-gray-50/60 px-3 py-2"
       >
         <button
           type="button"

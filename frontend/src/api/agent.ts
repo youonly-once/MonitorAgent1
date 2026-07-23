@@ -7,7 +7,7 @@
 
 import type { ParsedInterrupt } from '@/types/message'
 import type { Thread } from '@/api/threads'
-import { getAccessToken } from '@/stores/auth'
+import { authedFetch } from '@/api/client'
 
 const DONE_MARKER = 'data: [DONE]'
 const THREAD_CREATED_PREFIX = 'event: thread_created'
@@ -75,14 +75,7 @@ export async function streamChat(
  * 调用 GET /agent/models
  */
 export async function fetchAvailableModels(): Promise<ModelsResponse> {
-  const token = await getAccessToken()
-  const headers: Record<string, string> = {}
-  if (token) headers['Authorization'] = `Bearer ${token}`
-
-  const resp = await fetch('/agent/models', { headers })
-  if (!resp.ok) {
-    throw new Error(`获取模型列表失败: HTTP ${resp.status}`)
-  }
+  const resp = await authedFetch('/agent/models')
   return resp.json()
 }
 
@@ -115,24 +108,9 @@ async function runSseStream(url: string, cb: StreamCallbacks, signal?: AbortSign
   const processChunk = createChunkParser(cb)
 
   try {
-    const token = await getAccessToken()
-    const headers: Record<string, string> = {}
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`
-    }
-
-    const resp = await fetch(url, {
-      method: 'GET',
-      headers,
-      signal,
-    })
-
-    if (resp.status === 401) {
-      cb.onError?.(new Error('未登录或登录已过期，请重新登录'))
-      return
-    }
-    if (!resp.ok || !resp.body) {
-      throw new Error(`HTTP ${resp.status}`)
+    const resp = await authedFetch(url, { method: 'GET', signal })
+    if (!resp.body) {
+      throw new Error('响应体为空')
     }
 
     const reader = resp.body.getReader()

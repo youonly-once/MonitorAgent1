@@ -7,7 +7,7 @@ const sidebarOpen = ref(false)
 </script>
 
 <template>
-  <div class="flex h-full">
+  <div class="flex h-full w-full">
     <!-- 移动端遮罩 -->
     <div
       v-if="sidebarOpen"
@@ -24,7 +24,7 @@ const sidebarOpen = ref(false)
     </div>
 
     <!-- 右侧主区域 -->
-    <div class="flex flex-1 flex-col overflow-hidden">
+    <div class="flex flex-1 flex-col min-h-0">
       <!-- 移动端顶栏：菜单按钮 -->
       <button
         type="button"
@@ -38,7 +38,7 @@ const sidebarOpen = ref(false)
         </svg>
         <span class="font-mono text-sm text-console-muted">会话列表</span>
       </button>
-      <router-view />
+      <router-view class="flex flex-1 flex-col min-h-0" />
     </div>
   </div>
 </template>

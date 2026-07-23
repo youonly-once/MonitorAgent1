@@ -6,11 +6,13 @@
 
 from dependency_injector.wiring import inject, Provide
 from fastapi import APIRouter, Depends, HTTPException, status
+from jose import JWTError
+from jose.exceptions import ExpiredSignatureError
 
 from core.container.app_container import AppContainer
 from modules.auth.auth_models import User
 from modules.auth.auth_service import AuthService
-from modules.auth.dependencies import get_current_user, require_admin
+from modules.auth.dependencies import get_current_user, require_admin, _auth_error
 from modules.auth.schemas import (
     CreateUserRequest,
     LoginRequest,
@@ -79,21 +81,18 @@ async def refresh_token(
     Returns:
         TokenResponse: 新的 access_token 和 refresh_token。
     """
-    user_id = auth_service.decode_token(body.refresh_token, expected_type="refresh")
-    if user_id is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="刷新令牌无效或已过期",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+    try:
+        user_id = auth_service.decode_token(body.refresh_token, expected_type="refresh")
+    except ExpiredSignatureError:
+        raise _auth_error("REFRESH_TOKEN_EXPIRED", "刷新令牌已过期")
+    except JWTError:
+        raise _auth_error("REFRESH_TOKEN_INVALID", "刷新令牌无效")
 
     user = await auth_service.get_user_by_id(user_id)
-    if user is None or not user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="用户不存在或已被禁用",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+    if user is None:
+        raise _auth_error("USER_NOT_FOUND", "用户不存在")
+    if not user.is_active:
+        raise _auth_error("USER_DISABLED", "用户已被禁用")
 
     access_token = auth_service.create_access_token(user.id)
     new_refresh_token = auth_service.create_refresh_token(user.id)

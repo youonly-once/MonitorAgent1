@@ -225,7 +225,7 @@ async function handleResume(approved: boolean) {
 </script>
 
 <template>
-  <div class="flex h-full flex-col bg-console-bg">
+  <div class="flex h-full flex-col min-h-0 bg-console-bg">
     <StatusBar :status="status" />
 
     <!-- 模型选择器：悬浮、自适应宽度、带动画下拉 -->

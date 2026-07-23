@@ -9,12 +9,23 @@
 from dependency_injector.wiring import inject, Provide
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
+from jose import JWTError
+from jose.exceptions import ExpiredSignatureError
 
 from core.container.app_container import AppContainer
 from modules.auth.auth_models import User
 from modules.auth.auth_service import AuthService
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
+
+
+def _auth_error(code: str, message: str) -> HTTPException:
+    """构造统一格式的认证错误响应。"""
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail={"code": code, "message": message},
+        headers={"WWW-Authenticate": "Bearer"},
+    )
 
 
 @inject
@@ -36,27 +47,20 @@ async def get_current_user(
         User: 当前认证用户。
 
     Raises:
-        HTTPException: 401 - Token 无效或用户不存在。
+        HTTPException: 401 - Token 无效、过期或用户不存在。
     """
-    credentials_exception = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="无效的凭证",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
-
-    user_id = auth_service.decode_token(token, expected_type="access")
-    if user_id is None:
-        raise credentials_exception
+    try:
+        user_id = auth_service.decode_token(token, expected_type="access")
+    except ExpiredSignatureError:
+        raise _auth_error("TOKEN_EXPIRED", "访问令牌已过期")
+    except JWTError:
+        raise _auth_error("TOKEN_INVALID", "无效的凭证")
 
     user = await auth_service.get_user_by_id(user_id)
     if user is None:
-        raise credentials_exception
+        raise _auth_error("USER_NOT_FOUND", "用户不存在")
     if not user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="用户已被禁用",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise _auth_error("USER_DISABLED", "用户已被禁用")
     return user
 
 

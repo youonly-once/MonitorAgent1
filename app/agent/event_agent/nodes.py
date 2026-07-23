@@ -239,7 +239,7 @@ class LlmNode:
         model_name = state.get("model_name")
         llm = self._get_llm(model_name)
 
-        writer(f"[{type(self).__name__}] 进入 LLM 节点 {model_name}，当前消息数：{msg_count}，模型：{model_name or 'default'}\n")
+        writer(f"\n[{type(self).__name__}] 进入 LLM 节点 {model_name}，当前消息数：{msg_count}，模型：{model_name or 'default'}\n")
 
         system_messages = []
 

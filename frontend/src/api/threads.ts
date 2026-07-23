@@ -1,5 +1,5 @@
 // 会话相关 API
-import { getAccessToken } from '@/stores/auth'
+import { authedFetch } from '@/api/client'
 import type { ChatMessage } from '@/types/message'
 
 export interface Thread {
@@ -7,24 +7,6 @@ export interface Thread {
   title: string
   created_at: string | null
   updated_at: string | null
-}
-
-async function authedFetch(url: string, init?: RequestInit): Promise<Response> {
-  const token = await getAccessToken()
-  const headers: Record<string, string> = {
-    ...(init?.headers as Record<string, string>),
-  }
-  if (token) headers['Authorization'] = `Bearer ${token}`
-
-  const resp = await fetch(url, { ...init, headers })
-  if (resp.status === 401) {
-    throw new Error('未登录或登录已过期，请重新登录')
-  }
-  if (!resp.ok) {
-    const data = await resp.json().catch(() => ({}))
-    throw new Error(data.detail || `HTTP ${resp.status}`)
-  }
-  return resp
 }
 
 /** 列出当前用户的所有会话 */

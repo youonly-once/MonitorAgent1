@@ -167,7 +167,7 @@ class AuthService:
             expires_delta=timedelta(days=self.refresh_token_expire_days),
         )
 
-    def decode_token(self, token: str, expected_type: Optional[str] = None) -> Optional[str]:
+    def decode_token(self, token: str, expected_type: Optional[str] = None) -> str:
         """
         解码 JWT Token，返回用户 ID。
 
@@ -176,19 +176,20 @@ class AuthService:
             expected_type: 期望的 Token 类型（access / refresh），None 则不校验。
 
         Returns:
-            Optional[str]: 用户 ID，若 Token 无效则返回 None。
+            str: 用户 ID。
+
+        Raises:
+            ExpiredSignatureError: Token 已过期。
+            JWTError: Token 无效、格式错误、类型不匹配或缺少 subject。
         """
-        try:
-            payload = jwt.decode(token, self.secret_key, algorithms=[self.algorithm])
-            user_id: str = payload.get("sub")
-            token_type = payload.get("type")
-            if user_id is None:
-                return None
-            if expected_type is not None and token_type != expected_type:
-                return None
-            return user_id
-        except JWTError:
-            return None
+        payload = jwt.decode(token, self.secret_key, algorithms=[self.algorithm])
+        user_id: str = payload.get("sub")
+        token_type = payload.get("type")
+        if user_id is None:
+            raise JWTError("Token 缺少 subject")
+        if expected_type is not None and token_type != expected_type:
+            raise JWTError(f"Token 类型不匹配，期望 {expected_type}")
+        return user_id
 
     # ── 用户 CRUD ─────────────────────────────────────────────
 
