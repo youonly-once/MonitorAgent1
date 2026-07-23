@@ -31,12 +31,10 @@ router = APIRouter(
 )
 
 
+@router.post("/chat", response_model=list | str)
 @inject
-@router.get("/chat", response_model=list | str)
 async def chat(
-    msg: str,
-    thread_id: str | None = None,
-    model_name: str | None = None,
+    req: ChatRequest,
     current_user: User = Depends(get_current_user),
     chat_service: ChatService = Depends(
         Provide[AppContainer.chat_container.chat_service]
@@ -49,9 +47,7 @@ async def chat(
     单次对话接口。
 
     Args:
-        msg: 用户输入的消息文本。
-        thread_id: 可选的会话 ID。未传则使用 user_id 作为 thread_id（兼容旧行为）。
-        model_name: 可选的模型名称，指定使用哪个 LLM 模型。
+        req: 聊天请求体，包含 msg、thread_id、model_name。
         current_user: 当前登录用户（由鉴权依赖注入）。
         chat_service: ChatService 实例。
         thread_service: ThreadService 实例（用于 thread_id 属主校验）。
@@ -60,12 +56,12 @@ async def chat(
         list | str: 中断信息列表或 LLM 文本回复。
     """
     print(threading.current_thread())
-    tid = thread_id or current_user.id
-    if thread_id:
-        thread = await thread_service.get_thread(thread_id, current_user.id)
+    tid = req.thread_id or current_user.id
+    if req.thread_id:
+        thread = await thread_service.get_thread(req.thread_id, current_user.id)
         if not thread:
             raise HTTPException(status_code=403, detail="无权访问该会话或会话不存在")
-    result = await chat_service.agent_invoke(tid, HumanMessage(content=msg), model_name)
+    result = await chat_service.agent_invoke(tid, HumanMessage(content=req.msg), req.model_name)
     if "__interrupt__" in result:
         return (result["__interrupt__"][-1]).value["tool"]
     return result["messages"][-1].content
@@ -110,42 +106,6 @@ async def chat_stream(
         req.thread_id,
         req.model_name
     )
-
-
-@router.get("/chat-stream")
-@inject
-async def chat_stream_get(
-    msg: str,
-    thread_id: str | None = None,
-    model_name: str | None = None,
-    current_user: User = Depends(get_current_user),
-    chat_service: ChatService = Depends(
-        Provide[AppContainer.chat_container.chat_service]
-    ),
-    thread_service: ThreadService = Depends(
-        Provide[AppContainer.thread_container.thread_service]
-    ),
-):
-    """
-    流式对话接口（GET 版本，兼容旧客户端）。
-
-    Args:
-        msg: 用户输入的消息文本。
-        thread_id: 可选的会话 ID。新对话留空，继续历史会话则传入。
-        model_name: 可选的模型名称，指定使用哪个 LLM 模型。
-        current_user: 当前登录用户。
-        chat_service: ChatService 实例。
-        thread_service: ThreadService 实例（用于 thread_id 属主校验）。
-
-    Returns:
-        StreamingResponse: SSE 流式响应。
-    """
-    print(threading.current_thread())
-    if thread_id:
-        thread = await thread_service.get_thread(thread_id, current_user.id)
-        if not thread:
-            raise HTTPException(status_code=403, detail="无权访问该会话或会话不存在")
-    return await chat_service.agent_stream_messages(current_user.id, msg, thread_id, model_name)
 
 
 @router.get("/resume")

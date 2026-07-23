@@ -33,7 +33,7 @@ env/
 .trae/
 
 # 生成的图片/产物
-app/graph.png
+utils/graph.png
 
 # 测试 / 日志
 *.log

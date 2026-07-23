@@ -9,7 +9,7 @@ from IPython.display import Image,display
 from langgraph.graph.state import CompiledStateGraph
 
 
-def display_graph(graph:CompiledStateGraph):
+def display_graph(graph:CompiledStateGraph,name:str):
     """
     将 LangGraph 编译后的状态图渲染为 Mermaid PNG 并打开本地查看。
 
@@ -20,5 +20,5 @@ def display_graph(graph:CompiledStateGraph):
     Args:
         graph: 编译后的状态图实例。
     """
-    display(Image(graph.get_graph().draw_mermaid_png(output_file_path="graph.png")))
+    display(Image(graph.get_graph().draw_mermaid_png(output_file_path=name)))
     #os.startfile("graph.png")

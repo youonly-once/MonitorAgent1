@@ -146,7 +146,7 @@ class ChatService:
         stream = self.graph.astream(
             input_state,
             config=config,
-            stream_mode=["messages", "custom"]
+            stream_mode=["messages", "custom"], subgraphs=True
         )
         return await self.agent_stream_output(stream, thread_id, user_id, msg, is_new_thread)
 
@@ -191,7 +191,20 @@ class ChatService:
 
         async def event_generator():
             try:
-                async for mode, data in stream:
+                async for event in stream:
+                    # subgraphs=True:
+                    # (namespace, mode, data)
+                    if len(event) == 3:
+                        namespace, mode, data = event
+
+                    # subgraphs=False:
+                    # (mode, data)
+                    elif len(event) == 2:
+                        mode, data = event
+
+                    else:
+                        yield str(event)
+                        continue
                     if mode == "messages":
                         # messages 模式: data 为 (chunk, metadata)
                         chunk, metadata = data
@@ -201,6 +214,8 @@ class ChatService:
                         # custom 模式: data 为 writer 推送的中间消息
                         if data:
                             yield str(data)
+
+
 
                 # 流结束后检查是否有中断
                 state = await self.graph.aget_state(config)
@@ -240,6 +255,7 @@ class ChatService:
 
             except Exception as e:
                 yield str(e)
+                print(e)
                 yield "data: [DONE]\n\n"
 
         return StreamingResponse(

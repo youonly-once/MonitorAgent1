@@ -1,18 +1,20 @@
 """
 Event Agent 的 LangGraph 图构建模块。
 
-负责将 LLM 节点、确认节点、工具节点、上下文压缩节点以及路由函数组装为
+将 RAG 检索节点、LLM 子图、确认节点、工具节点以及路由函数组装为
 完整的状态图，并编译为可执行的 CompiledStateGraph。
 
 图的执行流程：
-START -> retrieval_node -> [context_compact_router] -> compact_node / llm
-compact_node -> llm
-llm -> [tool_router] -> confirm / END
-confirm -> [confirm_router] -> tool / llm / END
-tool -> llm
+START -> retrieval_node -> llm_subgraph -> [tool_router] -> confirm / END
+confirm -> [confirm_router] -> tool / llm_subgraph / END
+tool -> llm_subgraph
+
+LLM 子图内部封装了上下文压缩循环：
+context_check -> [compress_router] -> compact_node(循环) / prompt -> llm -> END
+主图通过共享字段（messages、model_name、context、usage）与子图自动同步状态。
 
 支持多模型配置：
-- LlmNode 接收 llms 字典，根据 state["model_name"] 动态选择模型
+- llms 字典传入子图，由 LlmNode 根据 state["model_name"] 动态选择模型
 - ContextCompactNode 使用同一份 llms 对历史消息进行摘要压缩
 - 默认模型作为回退选项
 """
@@ -21,17 +23,16 @@ from langgraph.constants import START, END
 from langgraph.graph import StateGraph
 
 from utils.image_util import display_graph
+from .llm_graph.graph import create_llm_subgraph
 from .nodes import (
-    LlmNode,
     ConfirmNode,
     RetrieverNode,
     ToolExecutorNode,
-    ContextCompactNode,
 )
 from .router import (
+    LLM_SUBGRAPH_NAME,
     create_tool_router,
     create_confirm_router,
-    create_context_compact_router,
 )
 from .state import EventState
 
@@ -60,61 +61,57 @@ def create_event_graph(
     """
     builder = StateGraph(EventState)
 
-    llm_node = LlmNode(prompt_engine, llms=llms)
-    confirm_node = ConfirmNode(prompt_engine)
+    # 主图节点
     retrieval_node = RetrieverNode(retriever=retriever, prompt_engine=prompt_engine)
+    confirm_node = ConfirmNode(prompt_engine)
     executor_node = ToolExecutorNode(mcp_tools)
-    compact_node = ContextCompactNode(
-        llms=llms, prompt_engine=prompt_engine, settings=settings
+
+    # LLM 子图：封装 context_check -> compact(循环) -> prompt -> llm
+    llm_subgraph = create_llm_subgraph(
+        prompt_engine=prompt_engine,
+        llms=llms,
+        settings=settings,
     )
 
     builder.add_node(RetrieverNode.NAME, retrieval_node)
-    builder.add_node(LlmNode.NAME, llm_node)
+    builder.add_node(LLM_SUBGRAPH_NAME, llm_subgraph)
     builder.add_node(ConfirmNode.NAME, confirm_node)
     builder.add_node(ToolExecutorNode.NAME, executor_node)
-    builder.add_node(ContextCompactNode.NAME, compact_node)
 
     tool_router = create_tool_router(prompt_engine)
     confirm_router = create_confirm_router(prompt_engine)
-    compact_router = create_context_compact_router(
-        prompt_engine=prompt_engine, settings=settings
-    )
 
+    # 入口：RAG 检索
     builder.add_edge(START, RetrieverNode.NAME)
-    # retrieval_node 之后根据是否超阈值，决定直接走 LLM 还是先压缩
-    builder.add_conditional_edges(
-        RetrieverNode.NAME,
-        compact_router,
-        {
-            ContextCompactNode.NAME: ContextCompactNode.NAME,
-            LlmNode.NAME: LlmNode.NAME,
-        }
-    )
-    # 压缩完成后回到 LLM
-    builder.add_edge(ContextCompactNode.NAME, LlmNode.NAME)
 
+    # 检索完成后进入 LLM 子图（子图内部自动处理压缩）
+    builder.add_edge(RetrieverNode.NAME, LLM_SUBGRAPH_NAME)
+
+    # LLM 子图输出后，根据是否有 tool_calls 决定走向
     builder.add_conditional_edges(
-        LlmNode.NAME,
+        LLM_SUBGRAPH_NAME,
         tool_router,
         {
             ConfirmNode.NAME: ConfirmNode.NAME,
-            LlmNode.NAME: LlmNode.NAME,
+            LLM_SUBGRAPH_NAME: LLM_SUBGRAPH_NAME,
             END: END
         }
     )
 
+    # 确认节点后根据审批结果决定走向
     builder.add_conditional_edges(
         ConfirmNode.NAME,
         confirm_router,
         {
             ToolExecutorNode.NAME: ToolExecutorNode.NAME,
-            LlmNode.NAME: LlmNode.NAME,
+            LLM_SUBGRAPH_NAME: LLM_SUBGRAPH_NAME,
             END: END
         }
     )
 
-    builder.add_edge(ToolExecutorNode.NAME, LlmNode.NAME)
+    # 工具执行完成后回到 LLM 子图
+    builder.add_edge(ToolExecutorNode.NAME, LLM_SUBGRAPH_NAME)
 
     builder_compile = builder.compile(checkpointer=checkpointer)
-    display_graph(builder_compile)
+    display_graph(builder_compile,"graph.png")
     return builder_compile

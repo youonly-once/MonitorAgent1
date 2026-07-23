@@ -17,6 +17,6 @@ class ChatRequest(BaseModel):
         model_name: 可选的模型名称。指定使用哪个 LLM 模型，留空则使用默认模型。
     """
 
-    msg: str = Field(..., description="用户输入的消息文本")
+    msg: str = Field(..., min_length=1, description="用户输入的消息文本")
     thread_id: str | None = Field(None, description="会话 ID，新对话传 None")
     model_name: str | None = Field(None, description="模型名称，留空使用默认模型")

@@ -48,7 +48,7 @@ export interface StreamCallbacks {
 
 /**
  * 发起流式对话。
- * 调用 GET /agent/chat-stream?msg=...
+ * 调用 POST /agent/chat-stream
  *
  * @param msg 用户消息
  * @param cb 回调
@@ -63,11 +63,10 @@ export async function streamChat(
   threadId?: string,
   modelName?: string,
 ): Promise<void> {
-  const params = new URLSearchParams({ msg })
-  if (threadId) params.set('thread_id', threadId)
-  if (modelName) params.set('model_name', modelName)
-  const url = `/agent/chat-stream?${params.toString()}`
-  await runSseStream(url, cb, signal)
+  const body: Record<string, string> = { msg }
+  if (threadId) body.thread_id = threadId
+  if (modelName) body.model_name = modelName
+  await runSseStream('/agent/chat-stream', cb, signal, 'POST', body)
 }
 
 /**
@@ -104,11 +103,21 @@ export async function resumeChat(
  * - 其他内容作为普通 chunk 推送
  * - 流自然结束但未收到 [DONE] → 视为中断
  */
-async function runSseStream(url: string, cb: StreamCallbacks, signal?: AbortSignal): Promise<void> {
-  const processChunk = createChunkParser(cb)
+async function runSseStream(
+  url: string,
+  cb: StreamCallbacks,
+  signal?: AbortSignal,
+  method: string = 'GET',
+  body?: Record<string, string>,
+): Promise<void> {
+  const init: RequestInit = { method, signal }
+  if (body) {
+    init.headers = { 'Content-Type': 'application/json' }
+    init.body = JSON.stringify(body)
+  }
 
   try {
-    const resp = await authedFetch(url, { method: 'GET', signal })
+    const resp = await authedFetch(url, init)
     if (!resp.body) {
       throw new Error('响应体为空')
     }
