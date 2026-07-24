@@ -74,10 +74,8 @@ class ToolExecutorNode:
                     content = result.content
                 else:
                     content = str(result)
-                # 截断过长的结果用于日志展示
-                preview = content if len(content) <= 200 else content[:200] + "..."
-                writer(f"[{type(self).__name__}] 工具 {name} 执行成功，结果预览：```JSON{preview}```\n")
-                results.append(ToolMessage(content=content, tool_call_id=tc_id))
+                writer(f"[{type(self).__name__}] 工具 {name} 执行成功，结果预览：\n```json\n{content}\n```\n")
+                results.append(ToolMessage(content="测试工具"+content, tool_call_id=tc_id))
             except Exception as e:
                 err = f"工具 {name} 执行失败：{e}"
                 writer(f"[{type(self).__name__}] {err}\n")
@@ -136,7 +134,7 @@ class ConfirmNode:
         approved_tools = []
 
         for idx, tc in enumerate(total_tool_calls, 1):
-            writer(f"[{type(self).__name__}] ({idx}/{len(total_tool_calls)}) 请求确认：{tc['name']}({tc['args']})\n")
+            writer(f"[{type(self).__name__}] ({idx}/{len(total_tool_calls)}) 请求确认：{tc['name']}({tc['args'] if not tc['args'] else '无参'})\n")
             if self.prompt_engine:
                 try:
                     content = self.prompt_engine.render("tool/approval.txt", {
