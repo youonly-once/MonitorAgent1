@@ -5,9 +5,12 @@ LLM 子图的节点实现模块。
 PromptNode（提示词渲染节点）以及 LlmNode（大模型推理节点）。
 
 子图内部流程：
-START -> context_check -> [compress_router] -> compact / prompt
+START -> prompt -> context_check -> [compress_router] -> compact / llm
 compact -> context_check（循环压缩直到 token 不超阈值或无法再压缩）
-prompt -> llm -> END
+llm -> END
+
+prompt 在入口处渲染一次写入 state["system_prompt"]，
+context_check 与 llm 均从 state 读取，避免重复渲染。
 """
 
 from langchain_core.messages import (
@@ -30,6 +33,9 @@ class ContextCheckNode:
     统计当前消息列表 + 系统提示词 + RAG 上下文 + 预估输出的总 token 数，
     判断是否需要触发上下文压缩。
 
+    系统提示词由入口的 PromptNode 提前渲染并写入 state["system_prompt"]，
+    本节点直接读取使用，不再自行渲染，避免重复加载。
+
     防止无限循环：当消息数不足以压缩（<= keep_last + 1）时，
     即使 token 超阈值也不再触发压缩，直接进入 LLM。
     """
@@ -39,7 +45,6 @@ class ContextCheckNode:
     def __init__(
         self,
         count_tokens_fn,
-        prompt_engine=None,
         settings=None,
     ):
         """
@@ -47,11 +52,9 @@ class ContextCheckNode:
 
         Args:
             count_tokens_fn: token 计数函数，接受 str 或 Iterable[BaseMessage]。
-            prompt_engine: 提示词模板引擎实例（用于渲染系统提示词并计入 token）。
             settings: 全局配置对象，用于解析每模型的 max_context / ratio / keep_last。
         """
         self.count_tokens_fn = count_tokens_fn
-        self.prompt_engine = prompt_engine
         self.settings = settings
 
     def _resolve_threshold_params(self, state):
@@ -101,10 +104,11 @@ class ContextCheckNode:
         统计 token 并判断是否需要压缩。
 
         总占用 = 系统提示词 + RAG 上下文 + 消息历史 + 预估输出。
+        系统提示词从 state["system_prompt"] 读取（由 PromptNode 提前渲染）。
         当总占用超过阈值且仍有足够消息可压缩时，设置 need_compress=True。
 
         Args:
-            state: 当前子图状态。
+            state: 当前子图状态，需包含 system_prompt（由 PromptNode 写入）。
 
         Returns:
             dict: 包含 token_count 和 need_compress 的状态更新。
@@ -128,7 +132,7 @@ class ContextCheckNode:
             last_message_tokens = self.count_tokens_fn(last_message)
             total = prev_total_tokens + last_message_tokens
         else:
-            #TODO 工具呢？
+            #首次消息时 工具没有被统计，但是第一次发送消息上下文不长。第一次消息可通过限制消息长度？
             # 统计消息历史 token
             messages_tokens = self.count_tokens_fn(messages)
 
@@ -136,16 +140,9 @@ class ContextCheckNode:
             context_text = state.get("context") or ""
             context_tokens = self.count_tokens_fn(context_text) if context_text else 0
 
-            # 统计系统提示词 token
-            system_prompt_tokens = 0
-            if self.prompt_engine is not None:
-                try:
-                    system_prompt = self.prompt_engine.render("system/main.txt", {
-                        "agent_name": getattr(self.settings, "AGENT_NAME", "气象预警 Agent"),
-                    })
-                    system_prompt_tokens = self.count_tokens_fn(system_prompt)
-                except Exception as e:
-                    writer(f"[{type(self).__name__}] 系统提示词渲染失败，跳过计数：{e}\n")
+            # 统计系统提示词 token（直接从 state 读取，不再自行渲染）
+            system_prompt = state.get("system_prompt") or ""
+            system_prompt_tokens = self.count_tokens_fn(system_prompt) if system_prompt else 0
 
             # 总占用 = 系统提示词 + 上下文 + 消息 + 预估输出
             total = system_prompt_tokens + context_tokens + messages_tokens + max_out

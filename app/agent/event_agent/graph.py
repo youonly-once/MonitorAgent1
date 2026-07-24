@@ -10,7 +10,8 @@ confirm -> [confirm_router] -> tool / llm_subgraph / END
 tool -> llm_subgraph
 
 LLM 子图内部封装了上下文压缩循环：
-context_check -> [compress_router] -> compact_node(循环) / prompt -> llm -> END
+prompt -> context_check -> [compress_router] -> compact_node(循环) / llm -> END
+提示词在子图入口渲染一次，context_check 与 llm 均从 state 读取，避免重复渲染。
 主图通过共享字段（messages、model_name、context、usage）与子图自动同步状态。
 
 支持多模型配置：

@@ -1,13 +1,16 @@
 """
 LLM 子图的图构建模块。
 
-将上下文检查节点、压缩节点、提示词节点和 LLM 节点组装为子图，
-实现"检查 → 压缩 → 再检查"的循环压缩逻辑。
+将提示词节点、上下文检查节点、压缩节点和 LLM 节点组装为子图，
+实现"渲染提示词 → 检查 → 压缩 → 再检查"的循环压缩逻辑。
 
 子图内部流程：
-START -> context_check -> [compress_router] -> compact_node / prompt
+START -> prompt -> context_check -> [compress_router] -> compact_node / llm
 compact_node -> context_check（循环压缩直到 token 不超阈值或无法再压缩）
-prompt -> llm -> END
+llm -> END
+
+提示词在入口处渲染一次写入 state["system_prompt"]，
+context_check 与 llm 均从 state 读取，避免重复渲染。
 
 子图通过共享字段（messages、model_name、context、usage）与主图 EventState 自动同步，
 内部字段（need_compress、token_count、system_prompt、response）不外泄。
@@ -37,40 +40,39 @@ def create_llm_subgraph(prompt_engine, llms, settings):
     """
     builder = StateGraph(LLMSubState)
 
+    prompt_node = PromptNode(prompt_engine=prompt_engine, settings=settings)
     context_check_node = ContextCheckNode(
         count_tokens_fn=count_tokens,
-        prompt_engine=prompt_engine,
         settings=settings,
     )
     compact_node = ContextCompactNode(
         llms=llms, prompt_engine=prompt_engine, settings=settings
     )
-    prompt_node = PromptNode(prompt_engine=prompt_engine, settings=settings)
     llm_node = LlmNode(llms=llms)
 
+    builder.add_node(PromptNode.NAME, prompt_node)
     builder.add_node(ContextCheckNode.NAME, context_check_node)
     builder.add_node(ContextCompactNode.NAME, compact_node)
-    builder.add_node(PromptNode.NAME, prompt_node)
     builder.add_node(LlmNode.NAME, llm_node)
 
-    # 入口：先检查 token 占用
-    builder.add_edge(START, ContextCheckNode.NAME)
+    # 入口：先渲染系统提示词写入 state["system_prompt"]
+    builder.add_edge(START, PromptNode.NAME)
 
-    # 检查后根据 need_compress 决定走压缩还是提示词
+    # 提示词渲染完成后进入上下文检查
+    builder.add_edge(PromptNode.NAME, ContextCheckNode.NAME)
+
+    # 检查后根据 need_compress 决定走压缩还是直接进入 LLM
     builder.add_conditional_edges(
         ContextCheckNode.NAME,
         compress_router,
         {
             ContextCompactNode.NAME: ContextCompactNode.NAME,
-            PromptNode.NAME: PromptNode.NAME,
+            LlmNode.NAME: LlmNode.NAME,
         }
     )
 
-    # 压缩完成后回到检查节点（循环）
+    # 压缩完成后回到检查节点（循环），无需重新渲染提示词
     builder.add_edge(ContextCompactNode.NAME, ContextCheckNode.NAME)
-
-    # 提示词渲染后进入 LLM
-    builder.add_edge(PromptNode.NAME, LlmNode.NAME)
 
     # LLM 完成后结束子图
     builder.add_edge(LlmNode.NAME, END)
