@@ -10,6 +10,10 @@ const props = defineProps<{
   loadingHistory?: boolean
 }>()
 
+const emit = defineEmits<{
+  approve: [indices: number[]]
+}>()
+
 const scrollRef = ref<HTMLDivElement | null>(null)
 
 // 当前待审批的消息（取最后一条 pendingApproval）
@@ -72,11 +76,9 @@ watch(
       <!-- 工具确认卡片：sticky 固定在视口底部，无需滚动即可操作 -->
       <ToolApprovalCard
         v-if="messages.some((m) => m.pendingApproval)"
-        :tool-name="pendingMessage?.toolName || '未知工具'"
-        :tool-args="pendingMessage?.toolArgs || ''"
+        :tools="pendingMessage?.tools || []"
         class="sticky bottom-0 z-10"
-        @approve="$emit('approve')"
-        @reject="$emit('reject')"
+        @approve="(indices) => emit('approve', indices)"
       />
     </div>
   </div>

@@ -12,7 +12,7 @@ def format_json(content) -> str:
             try:
                 obj = json.loads(content)
             except Exception:
-                return content
+                return "\n```json\n"+content+"\n```\n"
 
     try:
         return (
@@ -26,7 +26,7 @@ def format_json(content) -> str:
         )
 
     except (TypeError, ValueError):
-        return str(content)+"\n"
+        return "\n```json\n"+str(content)+"\n```\n"
 
 def format_json_markdown(content,tool_name = "") -> str:
     obj = content
@@ -38,7 +38,7 @@ def format_json_markdown(content,tool_name = "") -> str:
             try:
                 obj = json.loads(content)
             except Exception:
-                return tool_name+"："+content+"\n"
+                return "\n```json\n"+tool_name+"："+content+"\n```\n"
 
     try:
         return (
@@ -53,4 +53,4 @@ def format_json_markdown(content,tool_name = "") -> str:
         )
 
     except (TypeError, ValueError):
-        return tool_name+"："+str(content)+"\n"
+        return "\n```json\n" + tool_name + "：" + str(content) + "\n```\n"

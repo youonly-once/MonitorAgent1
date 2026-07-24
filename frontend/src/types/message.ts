@@ -2,6 +2,14 @@
 
 export type MessageRole = 'user' | 'ai' | 'system' | 'tool'
 
+/** 待审批的单个工具信息 */
+export interface PendingTool {
+  /** 工具在批次中的索引（对应后端 interrupt 中 tools 数组的 index 字段） */
+  index: number
+  name: string
+  args: Record<string, any>
+}
+
 export interface ChatMessage {
   id: string
   role: MessageRole
@@ -10,10 +18,8 @@ export interface ChatMessage {
   streaming?: boolean
   /** 是否为待确认的工具调用 */
   pendingApproval?: boolean
-  /** 工具名称 */
-  toolName?: string
-  /** 工具参数（JSON 字符串） */
-  toolArgs?: string
+  /** 待审批的工具列表（批量审批） */
+  tools?: PendingTool[]
   /** 错误消息标记 */
   isError?: boolean
   /** 推理内容（Ollama reasoning 模式） */
@@ -27,9 +33,8 @@ export type ConnStatus =
   | 'awaiting-approval' // 等待用户审批工具
   | 'error'             // 出错
 
-/** 从中断内容里解析出工具名与参数 */
-export interface ParsedInterrupt {
-  toolName: string
-  toolArgs: string
-  rawText: string
+/** 后端 interrupt 推送的批量工具数据 */
+export interface ToolInterruptData {
+  type: string
+  tools: PendingTool[]
 }

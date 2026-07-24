@@ -193,7 +193,7 @@ def create_tool_decision_router(prompt_engine=None):
             return LLM_SUBGRAPH_NAME
         elif approval_status == "none":
             state["messages"].append(
-                AIMessage(content="用户拒绝了所有工具调用，请用文字回答用户的问题")
+                AIMessage(content="用户拒绝了所有工具调用，请用文字回答用户的问题，请换用其它工具，如无其它工具请考虑其它方法，实在不行给用户解决思路。")
             )
             writer("**[tool_decision_router]** → 路由回 llm_subgraph（用户全部拒绝）\n")
             return LLM_SUBGRAPH_NAME

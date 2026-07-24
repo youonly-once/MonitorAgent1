@@ -59,7 +59,7 @@ mcp_servers:
     login_aes_key: Xis8sOSo389sjS90
 
 # LangGraph checkpoint： memory，sqlite，postgres:
-CHECKPOINTER_TYPE: sqlite
+CHECKPOINTER_TYPE: memory
 
 SQLITE_PATH: ./data/dev.db
 

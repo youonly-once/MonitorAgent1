@@ -22,7 +22,7 @@ from core.container.app_container import AppContainer
 from modules.auth.auth_models import User
 from modules.auth.dependencies import get_current_user
 from modules.chat.chat_service import ChatService
-from modules.chat.schemas import ChatRequest
+from modules.chat.schemas import ChatRequest, ResumeRequest
 from modules.thread.thread_service import ThreadService
 
 router = APIRouter(
@@ -108,11 +108,10 @@ async def chat_stream(
     )
 
 
-@router.get("/resume")
+@router.post("/resume")
 @inject
 async def resume(
-    approved: bool,
-    thread_id: str,
+    req: ResumeRequest,
     current_user: User = Depends(get_current_user),
     chat_service: ChatService = Depends(
         Provide[AppContainer.chat_container.chat_service]
@@ -122,11 +121,10 @@ async def resume(
     ),
 ):
     """
-    恢复被中断的 Agent 流程。
+    恢复被中断的 Agent 流程（批量审批）。
 
     Args:
-        approved: 用户是否批准执行 pending 的工具。
-        thread_id: 会话 ID（必传，需属当前用户）。
+        req: 恢复请求体，包含 thread_id 和 approved_indices（被批准工具的索引列表）。
         current_user: 当前登录用户。
         chat_service: ChatService 实例。
         thread_service: ThreadService 实例（用于权限校验）。
@@ -134,21 +132,21 @@ async def resume(
     Returns:
         StreamingResponse: SSE 流式响应。
     """
-    thread = await thread_service.get_thread(thread_id, current_user.id)
+    thread = await thread_service.get_thread(req.thread_id, current_user.id)
     if not thread:
         raise HTTPException(status_code=403, detail="无权访问该会话或会话不存在")
 
     config = {
         "configurable": {
-            "thread_id": thread_id
+            "thread_id": req.thread_id
         }
     }
     result = chat_service.graph.astream(
-        Command(resume={"approved": approved}),
+        Command(resume={"approved_indices": req.approved_indices}),
         config,
-        stream_mode=["messages", "custom"]
+        stream_mode=["messages", "custom"], subgraphs=True
     )
-    return await chat_service.agent_stream_output(result, thread_id)
+    return await chat_service.agent_stream_output(result, req.thread_id)
 
 
 @router.get("/models")

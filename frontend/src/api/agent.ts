@@ -1,61 +1,246 @@
-// Agent API 封装：SSE 流式对话 + 中断恢复
-// 后端 FastAPI 返回混合流：
-//   - 普通文本 chunk（裸文本，与历史兼容）
-//   - "event: thread_created\ndata: {...}\n\n"（新会话首次创建时）
-//   - "data: [DONE]\n\n" 结束标记
-// 因此不用 EventSource，改用 fetch + ReadableStream 手动解析。
+// Agent API: SSE streaming chat + interrupt resume
+// Backend mixed stream: text chunks, thread_created event, tool_interrupt event, [DONE]
+// Manual parsing via fetch + ReadableStream, not EventSource.
 
-import type { ParsedInterrupt } from '@/types/message'
+import type { ToolInterruptData } from '@/types/message'
 import type { Thread } from '@/api/threads'
 import { authedFetch } from '@/api/client'
 
 const DONE_MARKER = 'data: [DONE]'
 const THREAD_CREATED_PREFIX = 'event: thread_created'
+const TOOL_INTERRUPT_PREFIX = 'event: tool_interrupt'
 const REASONING_START = '[REASONING]'
 const REASONING_END = '[/REASONING]'
 
-/** 可用模型信息 */
-export interface AvailableModel {
-  id: string
-  name: string
-  provider: string
-  base_url: string | null
-  temperature: number
-  max_tokens: number
-  streaming: boolean
-}
-
-/** 模型列表响应 */
-export interface ModelsResponse {
-  models: AvailableModel[]
-  default_model: string
-}
-
 export interface StreamCallbacks {
-  /** 收到一段文本 chunk（已剥离 [REASONING] 标签） */
-  onChunk?: (text: string) => void
-  /** 收到推理内容（[REASONING]...[/REASONING] 内部文本） */
-  onReasoning?: (text: string) => void
-  /** 收到中断提示文本（工具待确认） */
-  onInterrupt?: (text: string) => void
-  /** 流正常结束 */
-  onDone?: () => void
-  /** 出错 */
-  onError?: (err: Error) => void
-  /** 后端创建了新会话（ChatGPT 式惰性创建） */
+  onChunk?: (chunk: string) => void
+  onReasoning?: (chunk: string) => void
   onThreadCreated?: (thread: Thread) => void
+  onInterrupt?: (data: ToolInterruptData) => void
+  onDone?: () => void
+  onError?: (err: Error) => void
 }
 
-/**
- * 发起流式对话。
- * 调用 POST /agent/chat-stream
- *
- * @param msg 用户消息
- * @param cb 回调
- * @param signal 可选的 AbortSignal
- * @param threadId 可选的会话 ID；不传表示新会话，后端创建后通过 onThreadCreated 回调
- * @param modelName 可选的模型名称；不传使用后端默认模型
- */
+interface RunSseStreamOptions {
+  url: string
+  method?: string
+  body?: any
+  signal?: AbortSignal
+  callbacks: StreamCallbacks
+}
+
+function extractThreadFromStream(text: string): { thread: Thread | null; remaining: string; prefixIdx: number } {
+  const idx = text.indexOf(THREAD_CREATED_PREFIX)
+  if (idx === -1) return { thread: null, remaining: text, prefixIdx: -1 }
+
+  const afterEvent = text.slice(idx + THREAD_CREATED_PREFIX.length)
+  const blockMatch = afterEvent.match(/^\s*data:\s*(.+?)\n\n/s)
+  if (!blockMatch) return { thread: null, remaining: text, prefixIdx: idx }
+
+  try {
+    const thread = JSON.parse(blockMatch[1].trim()) as Thread
+    const consumed = idx + THREAD_CREATED_PREFIX.length + blockMatch[0].length
+    return { thread, remaining: text.slice(consumed), prefixIdx: idx }
+  } catch {
+    return { thread: null, remaining: text, prefixIdx: idx }
+  }
+}
+
+function extractToolInterruptFromStream(text: string): { data: ToolInterruptData | null; remaining: string; prefixIdx: number } {
+  const idx = text.indexOf(TOOL_INTERRUPT_PREFIX)
+  if (idx === -1) return { data: null, remaining: text, prefixIdx: -1 }
+
+  const afterEvent = text.slice(idx + TOOL_INTERRUPT_PREFIX.length)
+  const blockMatch = afterEvent.match(/^\s*data:\s*(.+?)\n\n/s)
+  if (!blockMatch) return { data: null, remaining: text, prefixIdx: idx }
+
+  try {
+    const data = JSON.parse(blockMatch[1].trim()) as ToolInterruptData
+    const consumed = idx + TOOL_INTERRUPT_PREFIX.length + blockMatch[0].length
+    return { data, remaining: text.slice(consumed), prefixIdx: idx }
+  } catch {
+    return { data: null, remaining: text, prefixIdx: idx }
+  }
+}
+
+function findSafeCut(buffer: string): number {
+  const dangerPrefixes = [
+    THREAD_CREATED_PREFIX,
+    TOOL_INTERRUPT_PREFIX,
+    DONE_MARKER,
+    'event:',
+    'data:',
+  ]
+
+  let safeCut = buffer.length
+
+  for (const prefix of dangerPrefixes) {
+    for (let i = Math.max(0, buffer.length - prefix.length + 1); i < buffer.length; i++) {
+      const slice = buffer.slice(i)
+      if (prefix.startsWith(slice)) {
+        if (i < safeCut) {
+          safeCut = i
+        }
+        break
+      }
+    }
+  }
+
+  return safeCut
+}
+
+function stripReasoning(text: string): { clean: string; reasoning: string } {
+  let clean = ''
+  let reasoning = ''
+  let rest = text
+
+  while (true) {
+    const startIdx = rest.indexOf(REASONING_START)
+    if (startIdx === -1) {
+      clean += rest
+      break
+    }
+    clean += rest.slice(0, startIdx)
+    const afterStart = rest.slice(startIdx + REASONING_START.length)
+    const endIdx = afterStart.indexOf(REASONING_END)
+    if (endIdx === -1) {
+      break
+    }
+    reasoning += afterStart.slice(0, endIdx)
+    rest = afterStart.slice(endIdx + REASONING_END.length)
+  }
+
+  return { clean, reasoning }
+}
+
+async function runSseStream(options: RunSseStreamOptions): Promise<void> {
+  const { url, method = 'GET', body, signal, callbacks } = options
+
+  const init: RequestInit = { method, signal }
+  if (body !== undefined) {
+    init.headers = { 'Content-Type': 'application/json' }
+    init.body = JSON.stringify(body)
+  }
+
+  let resp: Response
+  try {
+    resp = await authedFetch(url, init)
+  } catch (err) {
+    callbacks.onError?.(err as Error)
+    return
+  }
+
+  if (!resp.body) {
+    callbacks.onError?.(new Error('响应体为空'))
+    return
+  }
+
+  const reader = resp.body.getReader()
+  const decoder = new TextDecoder('utf-8')
+  let buffer = ''
+  let interrupted = false
+
+  const flushText = (text: string) => {
+    if (!text) return
+    const { clean, reasoning } = stripReasoning(text)
+    if (clean) callbacks.onChunk?.(clean)
+    if (reasoning) callbacks.onReasoning?.(reasoning)
+  }
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) break
+
+      buffer += decoder.decode(value, { stream: true })
+
+      let hasMore = true
+      while (hasMore) {
+        hasMore = false
+
+        const threadResult = extractThreadFromStream(buffer)
+        const interruptResult = extractToolInterruptFromStream(buffer)
+
+        const hasThreadPrefix = threadResult.prefixIdx !== -1
+        const hasInterruptPrefix = interruptResult.prefixIdx !== -1
+
+        let earliestEventIdx = -1
+        let isThreadEvent = false
+
+        if (hasThreadPrefix && hasInterruptPrefix) {
+          if (threadResult.prefixIdx < interruptResult.prefixIdx) {
+            earliestEventIdx = threadResult.prefixIdx
+            isThreadEvent = true
+          } else {
+            earliestEventIdx = interruptResult.prefixIdx
+            isThreadEvent = false
+          }
+        } else if (hasThreadPrefix) {
+          earliestEventIdx = threadResult.prefixIdx
+          isThreadEvent = true
+        } else if (hasInterruptPrefix) {
+          earliestEventIdx = interruptResult.prefixIdx
+          isThreadEvent = false
+        }
+
+        if (earliestEventIdx !== -1) {
+          if (earliestEventIdx > 0) {
+            flushText(buffer.slice(0, earliestEventIdx))
+            buffer = buffer.slice(earliestEventIdx)
+            hasMore = true
+            continue
+          }
+
+          if (isThreadEvent) {
+            if (threadResult.thread) {
+              buffer = threadResult.remaining
+              callbacks.onThreadCreated?.(threadResult.thread)
+              hasMore = true
+              continue
+            }
+          } else {
+            if (interruptResult.data) {
+              buffer = interruptResult.remaining
+              interrupted = true
+              callbacks.onInterrupt?.(interruptResult.data)
+              return
+            }
+          }
+
+          break
+        }
+
+        const doneIdx = buffer.indexOf(DONE_MARKER)
+        if (doneIdx !== -1) {
+          flushText(buffer.slice(0, doneIdx))
+          buffer = buffer.slice(doneIdx + DONE_MARKER.length)
+          callbacks.onDone?.()
+          return
+        }
+      }
+
+      const cutIdx = findSafeCut(buffer)
+      if (cutIdx > 0) {
+        flushText(buffer.slice(0, cutIdx))
+        buffer = buffer.slice(cutIdx)
+      }
+    }
+
+    if (!interrupted && buffer) {
+      flushText(buffer)
+    }
+
+    if (!interrupted) {
+      callbacks.onDone?.()
+    }
+  } catch (err) {
+    if ((err as any).name === 'AbortError') return
+    callbacks.onError?.(err as Error)
+  } finally {
+    reader.releaseLock()
+  }
+}
+
 export async function streamChat(
   msg: string,
   cb: StreamCallbacks,
@@ -63,258 +248,53 @@ export async function streamChat(
   threadId?: string,
   modelName?: string,
 ): Promise<void> {
-  const body: Record<string, string> = { msg }
+  const body: any = { msg }
   if (threadId) body.thread_id = threadId
   if (modelName) body.model_name = modelName
-  await runSseStream('/agent/chat-stream', cb, signal, 'POST', body)
+
+  await runSseStream({
+    url: '/agent/chat-stream',
+    method: 'POST',
+    body,
+    signal,
+    callbacks: cb,
+  })
 }
 
-/**
- * 获取当前可用的模型列表。
- * 调用 GET /agent/models
- */
-export async function fetchAvailableModels(): Promise<ModelsResponse> {
-  const resp = await authedFetch('/agent/models')
-  return resp.json()
-}
-
-/**
- * 恢复中断流程。
- * 调用 GET /agent/resume?approved=true|false&thread_id=...
- */
 export async function resumeChat(
-  approved: boolean,
+  approvedIndices: number[],
   cb: StreamCallbacks,
   signal?: AbortSignal,
   threadId?: string,
 ): Promise<void> {
-  const params = new URLSearchParams({ approved: String(approved) })
-  if (threadId) params.set('thread_id', threadId)
-  const url = `/agent/resume?${params.toString()}`
-  await runSseStream(url, cb, signal)
+  if (!threadId) {
+    cb.onError?.(new Error('恢复流程需要 thread_id'))
+    return
+  }
+
+  await runSseStream({
+    url: '/agent/resume',
+    method: 'POST',
+    body: {
+      thread_id: threadId,
+      approved_indices: approvedIndices,
+    },
+    signal,
+    callbacks: cb,
+  })
 }
 
-/**
- * 实际执行 SSE 流读取。
- *
- * 解析逻辑：
- * - 检测 "event: thread_created\ndata: {...}\n\n" 多行事件，解析后回调 onThreadCreated
- * - 检测 "data: [DONE]" 结束标记
- * - 其他内容作为普通 chunk 推送
- * - 流自然结束但未收到 [DONE] → 视为中断
- */
-async function runSseStream(
-  url: string,
-  cb: StreamCallbacks,
-  signal?: AbortSignal,
-  method: string = 'GET',
-  body?: Record<string, string>,
-): Promise<void> {
-  const init: RequestInit = { method, signal }
-  if (body) {
-    init.headers = { 'Content-Type': 'application/json' }
-    init.body = JSON.stringify(body)
-  }
-
-  try {
-    const resp = await authedFetch(url, init)
-    if (!resp.body) {
-      throw new Error('响应体为空')
-    }
-
-    const reader = resp.body.getReader()
-    const decoder = new TextDecoder('utf-8')
-    let buffer = ''
-    let sawDone = false
-    let totalText = ''
-
-    // 创建跨 chunk 的推理解析器（维护 pendingReasoning 状态）
-    const processChunk = createChunkParser(cb)
-
-    while (true) {
-      const { value, done } = await reader.read()
-      if (done) break
-      buffer += decoder.decode(value, { stream: true })
-
-      // 先处理 thread_created 事件（可能跨多个 chunk 到达，需在缓冲内查找完整事件块）
-      // 完整事件块格式： "event: thread_created\ndata: {json}\n\n"
-      while (true) {
-        const evIdx = buffer.indexOf(THREAD_CREATED_PREFIX)
-        if (evIdx === -1) break
-        // 找到事件结束的空行 "\n\n"
-        const endIdx = buffer.indexOf('\n\n', evIdx)
-        if (endIdx === -1) break  // 事件还没读完，等下一轮
-
-        const eventBlock = buffer.slice(evIdx, endIdx + 2)
-        // 解析 data 行
-        const dataLineMatch = eventBlock.match(/^data: (.+)$/m)
-        if (dataLineMatch) {
-          try {
-            const thread = JSON.parse(dataLineMatch[1]) as Thread
-            cb.onThreadCreated?.(thread)
-          } catch {
-            // JSON 解析失败，忽略
-          }
-        }
-        // 从缓冲移除事件块（包括它之前的内容）
-        // 注意：事件块前可能有普通文本 chunk 还没冲刷，先冲刷
-        const before = buffer.slice(0, evIdx)
-        if (before) {
-          totalText += before
-          const cleanBefore = processChunk(before)
-          if (cleanBefore) cb.onChunk?.(cleanBefore)
-        }
-        buffer = buffer.slice(endIdx + 2)
-      }
-
-      // 检测并剥离 [DONE] 标记
-      const doneIdx = buffer.indexOf(DONE_MARKER)
-      if (doneIdx !== -1) {
-        const before = buffer.slice(0, doneIdx)
-        if (before) {
-          totalText += before
-          const cleanBefore = processChunk(before)
-          if (cleanBefore) cb.onChunk?.(cleanBefore)
-        }
-        sawDone = true
-        buffer = ''
-        break
-      }
-
-      // 把 buffer 整体当作 chunk 推送
-      // 注意：保留 buffer 末尾的潜在不完整事件前缀，避免误推送
-      // 简单策略：若 buffer 末尾含有 "event:" 的部分前缀，保留之
-      const safeCut = findSafeCut(buffer)
-      if (safeCut > 0) {
-        const chunk = buffer.slice(0, safeCut)
-        totalText += chunk
-        const cleanChunk = processChunk(chunk)
-        if (cleanChunk) cb.onChunk?.(cleanChunk)
-        buffer = buffer.slice(safeCut)
-      }
-    }
-
-    // 冲刷残余（非事件）
-    if (buffer && !buffer.startsWith(THREAD_CREATED_PREFIX)) {
-      totalText += buffer
-      const cleanTail = processChunk(buffer)
-      if (cleanTail) cb.onChunk?.(cleanTail)
-    }
-
-    if (sawDone) {
-      cb.onDone?.()
-    } else {
-      // 中断时也要剥离 [REASONING] 标签，避免弹窗显示原始标签
-      const cleanInterrupt = processChunk(totalText)
-      cb.onInterrupt?.(cleanInterrupt)
-    }
-  } catch (err) {
-    if ((err as Error).name === 'AbortError') return
-    cb.onError?.(err as Error)
-  }
+export interface AvailableModel {
+  id: string
+  name: string
 }
 
-/**
- * 创建跨 chunk 的推理内容解析器。
- *
- * 状态机：
- * - 正常状态：搜索 [REASONING] 开始标签
- * - pending 状态：已遇到 [REASONING] 但未遇到 [/REASONING]，累积内容到 pendingReasoning
- *
- * 跨 chunk 场景示例：
- *   chunk1: "[REASONING]推理中..."  → pendingReasoning = "推理中..."
- *   chunk2: "...继续推理[/REASONING]" → pendingReasoning += "...继续推理"，触发 onReasoning
- */
-function createChunkParser(cb: StreamCallbacks) {
-  let pendingReasoning = ''
-
-  return function processChunk(text: string): string {
-    let remaining = text
-    let output = ''
-
-    while (remaining.length > 0) {
-      if (pendingReasoning) {
-        // 正在等待 [/REASONING]
-        const endIdx = remaining.indexOf(REASONING_END)
-        if (endIdx === -1) {
-          // 仍未闭合，继续累积
-          pendingReasoning += remaining
-          break
-        }
-        // 找到结束标签，闭合推理段
-        pendingReasoning += remaining.slice(0, endIdx)
-        cb.onReasoning?.(pendingReasoning)
-        pendingReasoning = ''
-        remaining = remaining.slice(endIdx + REASONING_END.length)
-        continue
-      }
-
-      const startIdx = remaining.indexOf(REASONING_START)
-      if (startIdx === -1) {
-        output += remaining
-        break
-      }
-
-      // 推理标签前的普通内容
-      if (startIdx > 0) {
-        output += remaining.slice(0, startIdx)
-      }
-
-      // 跳过开始标签
-      const afterStart = remaining.slice(startIdx + REASONING_START.length)
-      const endIdx = afterStart.indexOf(REASONING_END)
-
-      if (endIdx === -1) {
-        // 推理段未闭合，进入 pending 状态
-        pendingReasoning = afterStart
-        break
-      }
-
-      // 完整的推理段（单 chunk 内闭合）
-      cb.onReasoning?.(afterStart.slice(0, endIdx))
-      remaining = afterStart.slice(endIdx + REASONING_END.length)
-    }
-
-    return output
-  }
+export interface ModelsResponse {
+  models: AvailableModel[]
+  default_model?: string
 }
 
-/**
- * 找到 buffer 中可以安全冲刷的位置。
- * 保留末尾可能是 "event:" 前缀的部分，避免截断事件块。
- */
-function findSafeCut(buffer: string): number {
-  // 检查 buffer 末尾是否含有 "event:"、"data: [DONE]" 或 "[/REASONING]" 的部分前缀，
-  // 避免截断事件块、结束标记或推理结束标签导致解析失败。
-  const prefixes = ['event:', 'data: [DONE]', REASONING_END]
-  for (const prefix of prefixes) {
-    for (let i = 1; i < prefix.length; i++) {
-      const tail = prefix.slice(0, i)
-      if (buffer.endsWith(tail)) {
-        return buffer.length - i
-      }
-    }
-  }
-  return buffer.length
-}
-
-/**
- * 从中断文本里解析工具名与参数。
- * 后端格式（nodes.py ConfirmNode）：
- *   "请确认是否执行工具：toolName({'k': 'v'})"
- */
-export function parseInterrupt(text: string): ParsedInterrupt {
-  const m = text.match(/请确认是否执行工具：(.+?)\(([\s\S]*)\)\s*$/)
-  if (m) {
-    return {
-      toolName: m[1].trim(),
-      toolArgs: m[2].trim(),
-      rawText: text,
-    }
-  }
-  return {
-    toolName: '未知工具',
-    toolArgs: text,
-    rawText: text,
-  }
+export async function fetchAvailableModels(): Promise<ModelsResponse> {
+  const resp = await authedFetch('/agent/models')
+  return resp.json()
 }

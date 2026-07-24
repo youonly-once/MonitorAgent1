@@ -20,3 +20,20 @@ class ChatRequest(BaseModel):
     msg: str = Field(..., min_length=1, description="用户输入的消息文本")
     thread_id: str | None = Field(None, description="会话 ID，新对话传 None")
     model_name: str | None = Field(None, description="模型名称，留空使用默认模型")
+
+
+class ResumeRequest(BaseModel):
+    """
+    中断恢复请求体（批量审批）。
+
+    Attributes:
+        thread_id: 会话 ID。
+        approved_indices: 被批准执行的工具索引列表（对应 interrupt 中 tools 数组的 index 字段）。
+            空列表表示全部拒绝。
+    """
+
+    thread_id: str = Field(..., description="会话 ID")
+    approved_indices: list[int] = Field(
+        default_factory=list,
+        description="被批准执行的工具索引列表，空列表表示全部拒绝",
+    )

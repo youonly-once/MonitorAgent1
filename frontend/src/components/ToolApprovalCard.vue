@@ -1,27 +1,64 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
+import type { PendingTool } from '@/types/message'
 
 const props = defineProps<{
-  toolName: string
-  toolArgs: string
-  rawText?: string
+  tools: PendingTool[]
 }>()
 
 const emit = defineEmits<{
-  approve: []
-  reject: []
+  approve: [indices: number[]]
 }>()
 
-// 尝试格式化 JSON，失败则原样返回
-const prettyArgs = computed(() => {
-  try {
-    return JSON.stringify(JSON.parse(props.toolArgs), null, 2)
-  } catch {
-    return props.toolArgs
-  }
+const selectedIndices = ref<Set<number>>(new Set())
+
+watch(
+  () => props.tools,
+  (tools) => {
+    selectedIndices.value = new Set(tools.map((t) => t.index))
+  },
+  { immediate: true },
+)
+
+const allSelected = computed(() => {
+  return props.tools.length > 0 && props.tools.every((t) => selectedIndices.value.has(t.index))
 })
 
+function toggleAll() {
+  if (allSelected.value) {
+    selectedIndices.value = new Set()
+  } else {
+    selectedIndices.value = new Set(props.tools.map((t) => t.index))
+  }
+}
+
+function toggleTool(index: number) {
+  const next = new Set(selectedIndices.value)
+  if (next.has(index)) {
+    next.delete(index)
+  } else {
+    next.add(index)
+  }
+  selectedIndices.value = next
+}
+
+function prettyArgs(args: Record<string, any>): string {
+  try {
+    return JSON.stringify(args, null, 2)
+  } catch {
+    return String(args)
+  }
+}
+
 const busy = defineModel<boolean>('busy', { default: false })
+
+function handleApprove() {
+  emit('approve', Array.from(selectedIndices.value))
+}
+
+function handleReject() {
+  emit('approve', [])
+}
 </script>
 
 <template>
@@ -40,43 +77,68 @@ const busy = defineModel<boolean>('busy', { default: false })
         <span class="font-mono text-[10px] text-console-muted">interrupt</span>
       </div>
 
-      <!-- 工具名 -->
-      <div class="mb-1.5 flex items-center gap-2">
-        <span class="font-mono text-[10px] text-console-muted">name:</span>
-        <code class="font-mono text-sm font-bold text-signal-amber">{{ toolName }}</code>
+      <!-- 全选/全不选 -->
+      <div class="mb-2 flex items-center justify-between">
+        <span class="font-mono text-[10px] text-console-muted">
+          {{ tools.length }} tool(s) pending
+        </span>
+        <button
+          type="button"
+          class="font-mono text-[10px] tracking-wider text-signal-cyan transition hover:text-signal-cyan/80"
+          @click="toggleAll"
+        >
+          [ {{ allSelected ? 'DESELECT ALL' : 'SELECT ALL' }} ]
+        </button>
       </div>
 
-      <!-- 参数 -->
-      <div class="mb-3">
-        <div class="mb-1 font-mono text-[10px] text-console-muted">args:</div>
-        <pre class="overflow-x-auto rounded border border-console-border bg-gray-50 p-2.5 font-mono text-xs text-signal-cyan">{{ prettyArgs }}</pre>
+      <!-- 工具列表 -->
+      <div class="mb-3 flex flex-col gap-2 max-h-64 overflow-y-auto">
+        <div
+          v-for="tool in tools"
+          :key="tool.index"
+          class="rounded border border-console-border bg-gray-50/50 p-2"
+          :class="{ 'border-signal-ok/40 bg-signal-ok/5': selectedIndices.has(tool.index) }"
+        >
+          <div class="flex items-start gap-2">
+            <input
+              type="checkbox"
+              :checked="selectedIndices.has(tool.index)"
+              class="mt-0.5 h-3.5 w-3.5 accent-signal-ok cursor-pointer"
+              @change="toggleTool(tool.index)"
+            />
+            <div class="flex-1 min-w-0">
+              <div class="mb-1 flex items-center gap-2">
+                <span class="font-mono text-[10px] text-console-muted">#{{ tool.index }}</span>
+                <code class="font-mono text-sm font-bold text-signal-amber truncate">{{ tool.name }}</code>
+              </div>
+              <details>
+                <summary class="cursor-pointer font-mono text-[10px] tracking-wider text-console-muted hover:text-signal-cyan">
+                  [args]
+                </summary>
+                <pre class="mt-1 overflow-x-auto rounded border border-console-border bg-gray-50 p-2 font-mono text-xs text-signal-cyan">{{ prettyArgs(tool.args) }}</pre>
+              </details>
+            </div>
+          </div>
+        </div>
       </div>
-
-      <!-- 原始提示（可折叠） -->
-      <details v-if="rawText" class="mb-3 text-console-muted">
-        <summary class="cursor-pointer font-mono text-[10px] tracking-wider hover:text-signal-cyan">
-          [raw prompt]
-        </summary>
-        <div class="mt-1 whitespace-pre-wrap break-words font-mono text-[10px]">{{ rawText }}</div>
-      </details>
 
       <!-- 操作按钮 -->
       <div class="flex items-center gap-2">
         <button
           type="button"
-          :disabled="busy"
+          :disabled="busy || selectedIndices.size === 0"
           class="flex-1 border border-signal-ok/60 bg-signal-ok/10 px-3 py-1.5 font-mono text-xs tracking-wider text-signal-ok transition hover:bg-signal-ok/20 hover:shadow-[0_0_16px_rgba(22,163,74,0.25)] disabled:opacity-40"
-          @click="emit('approve')"
+          @click="handleApprove"
         >
-          [ APPROVE ]
+          [ APPROVE {{ selectedIndices.size > 0 ? `(${selectedIndices.size})` : '' }} ]
         </button>
         <button
           type="button"
           :disabled="busy"
           class="flex-1 border border-signal-err/60 bg-signal-err/10 px-3 py-1.5 font-mono text-xs tracking-wider text-signal-err transition hover:bg-signal-err/20 hover:shadow-[0_0_16px_rgba(220,38,38,0.25)] disabled:opacity-40"
-          @click="emit('reject')"
+          @click="handleReject"
         >
-          [ REJECT ]
+          [ REJECT ALL ]
         </button>
       </div>
     </div>

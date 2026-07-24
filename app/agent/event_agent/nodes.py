@@ -20,7 +20,7 @@ from langgraph.config import get_stream_writer
 from langgraph.prebuilt import ToolNode
 from langgraph.types import interrupt
 
-from utils.json_util import format_json, format_json_markdown
+from utils.json_util import format_json
 
 
 class ToolExecutorNode(ToolNode):
@@ -156,7 +156,7 @@ class ApproveToolNode:
     def parse_high_policy(desc):
         if "风险: high" in desc:
             return True
-        return True
+        return False
     def __init__(self, prompt_engine=None):
         """
         初始化 ConfirmNode。
@@ -168,9 +168,14 @@ class ApproveToolNode:
 
     async def __call__(self, state):
         """
-        执行用户确认逻辑。
+        执行用户确认逻辑（批量审批版）。
 
-        遍历 LLM 产生的所有 tool_calls，对每个工具调用中断并等待用户审批。
+        收集 LLM 产生的所有 tool_calls，通过单次 interrupt 一次性提交给用户审批。
+        用户返回每个工具的批准/拒绝状态后，据此筛选出被批准的工具。
+
+        相比逐个 interrupt 的方案：
+        - 节点只执行一次，避免 resume 时从头重执行导致的 writer 重复输出；
+        - interrupt 只调用一次，不随工具数量增加而线性增长资源消耗。
 
         Args:
             state: 当前图状态，需包含 messages（最后一条为 AIMessage 且含 tool_calls）。
@@ -182,48 +187,51 @@ class ApproveToolNode:
                 - total_tool_calls: 所有原始工具调用列表。
                 - approval_status: "all" / "partial" / "none" / "no_tools"。
         """
+        #注意！！！中断恢复后会从这里开始执行
         writer = get_stream_writer()
         total_tool_calls = state["messages"][-1].tool_calls
         writer(f"**[{type(self).__name__}]** 待确认工具调用共 {len(total_tool_calls)} 个，等待用户审批...\n")
-        approved_tools = []
 
+        # 构造待审批工具清单（附带展示用参数文本）
+        pending = []
         for idx, tc in enumerate(total_tool_calls, 1):
             # 高风险需要用户审批 TODO 不知道怎么拿工具风险信息
             if not self.parse_high_policy(tc["name"]):
-                writer(f"**[{type(self).__name__}]** 无需批准：{tc['name']}\n")
-                approved_tools.append(tc)
                 continue
-            pretty_args = format_json_markdown(tc['args'])
-            pretty_args = pretty_args if pretty_args else '无参'
-            #writer(f"**[{type(self).__name__}]** ({idx}/{len(total_tool_calls)}) 请求确认：{tc['name']}({pretty_args if pretty_args else '无参'})\n")
-            if self.prompt_engine:
-                try:
-                    content = self.prompt_engine.render("tool/approval.txt", {
-                        "tool_name": tc['name'],
-                        "tool_args": pretty_args
-                    })
-                except Exception as e:
-                    writer(f"**[{type(self).__name__}]** 模板渲染失败，使用默认提示词：{e}\n")
-                    content = f"请确认是否执行工具：{tc['name']}({pretty_args})"
-            else:
-                content = f"请确认是否执行工具：{tc['name']}({pretty_args})"
-
-
-            ####!!!注意！！！，每次中断恢复后是从这个节点从头开始执行，而不是在result这里
-            result = interrupt({
-                "type": "tool_confirm",
+            pending.append({
+                "index": idx,
+                "name": tc["name"],
+                "args": tc.get("args", {}) or {},
+                "id": tc.get("id"),
                 "tool": tc,
-                "content": content
             })
 
-            if result.get("approved", False):
-                writer(f"**[{type(self).__name__}]** 用户批准执行：{tc['name']}\n")
-                approved_tools.append(tc)
-            else:
-                # 用户拒绝，可以选择跳过或中断整个流程
-                writer(f"**[{type(self).__name__}]** 用户拒绝执行：{tc['name']}\n")
-
-
+        if not pending:
+            # 全部无需审批，直接放行
+            writer(f"**[{type(self).__name__}]** 无需审批的工具，全部放行\n")
+            approved_tools = list(total_tool_calls)
+        else:
+            # 单次 interrupt 提交全部待审批工具
+            result = interrupt({
+                "type": "tool_confirm_batch",
+                "tools": pending,
+            })
+            # result 预期格式：{"approved_indices": [1, 2, ...]}
+            approved_set = set(result.get("approved_indices", []))
+            approved_tools = []
+            rejected_names = []
+            approved_names = []
+            for item in pending:
+                if item["index"] in approved_set:
+                    approved_names.append(item["name"])
+                    approved_tools.append(item["tool"])
+                else:
+                    rejected_names.append(item["name"])
+            # 一次性汇总输出，避免重放时逐条刷屏
+            if approved_names:
+                writer(f"**[{type(self).__name__}]** 用户批准执行：{', '.join(approved_names)}\n")
+            if rejected_names:
+                writer(f"**[{type(self).__name__}]** 用户拒绝执行：{', '.join(rejected_names)}\n")
 
         approval_status = (
             "partial" if 0 < len(approved_tools) < len(total_tool_calls)

@@ -4,12 +4,12 @@ import { useRoute, useRouter } from 'vue-router'
 import InputBox from '@/components/InputBox.vue'
 import MessageList from '@/components/MessageList.vue'
 import StatusBar from '@/components/StatusBar.vue'
-import { parseInterrupt, resumeChat, streamChat } from '@/api/agent'
+import { resumeChat, streamChat } from '@/api/agent'
 import { getThreadMessages } from '@/api/threads'
 import { useThreads } from '@/composables/useThreads'
 import { useModelSelect } from '@/composables/useModelSelect'
 import { useAuth } from '@/stores/auth'
-import type { ChatMessage, ConnStatus } from '@/types/message'
+import type { ChatMessage, ConnStatus, ToolInterruptData } from '@/types/message'
 
 const route = useRoute()
 const router = useRouter()
@@ -147,13 +147,10 @@ async function handleSend(text: string) {
         router.replace({ name: 'chat-thread', params: { threadId: thread.id } })
         prependThread(thread)
       },
-      onInterrupt: (rawText) => {
+      onInterrupt: (data: ToolInterruptData) => {
         aiMsg.streaming = false
-        const parsed = parseInterrupt(rawText || aiMsg.content)
-        aiMsg.content = rawText || aiMsg.content
         aiMsg.pendingApproval = true
-        aiMsg.toolName = parsed.toolName
-        aiMsg.toolArgs = parsed.toolArgs
+        aiMsg.tools = data.tools
         status.value = 'awaiting-approval'
       },
       onDone: () => {
@@ -178,7 +175,7 @@ async function handleSend(text: string) {
 }
 
 /** 用户点击批准 / 拒绝 */
-async function handleResume(approved: boolean) {
+async function handleResume(approvedIndices: number[]) {
   const pending = [...messages.value].reverse().find((m) => m.pendingApproval)
   if (!pending) return
   if (!threadId.value) {
@@ -188,14 +185,26 @@ async function handleResume(approved: boolean) {
 
   const prevContent = pending.content
   pending.pendingApproval = false
-  pending.content = prevContent + '\n\n' + (approved
-    ? `✅ 已批准执行：${pending.toolName}`
-    : `❌ 已拒绝执行：${pending.toolName}`)
+  const toolNames = (pending.tools || [])
+    .filter((t) => approvedIndices.includes(t.index))
+    .map((t) => t.name)
+  const rejectedCount = (pending.tools || []).length - approvedIndices.length
+  let statusText = ''
+  if (approvedIndices.length > 0 && rejectedCount > 0) {
+    statusText = `✅ 已批准 ${approvedIndices.length} 个：${toolNames.join(', ')}\n❌ 已拒绝 ${rejectedCount} 个`
+  } else if (approvedIndices.length > 0) {
+    statusText = `✅ 已批准全部 ${approvedIndices.length} 个：${toolNames.join(', ')}`
+  } else {
+    statusText = `❌ 已拒绝全部 ${(pending.tools || []).length} 个工具`
+  }
+  pending.content = prevContent + '\n\n' + statusText
 
   messages.value.push({
     id: genId(),
     role: 'system',
-    content: approved ? '→ RESUMING WITH APPROVAL' : '→ RESUMING WITH REJECTION',
+    content: approvedIndices.length > 0
+      ? `→ RESUMING WITH ${approvedIndices.length} APPROVED`
+      : '→ RESUMING WITH REJECTION',
   })
 
   const aiMsg = reactive<ChatMessage>({
@@ -210,7 +219,7 @@ async function handleResume(approved: boolean) {
   abortCtrl = new AbortController()
 
   await resumeChat(
-    approved,
+    approvedIndices,
     {
       onChunk: (chunk) => {
         aiMsg.content += chunk
@@ -218,13 +227,10 @@ async function handleResume(approved: boolean) {
       onReasoning: (reasoning) => {
         aiMsg.reasoning = (aiMsg.reasoning || '') + reasoning
       },
-      onInterrupt: (rawText) => {
+      onInterrupt: (data: ToolInterruptData) => {
         aiMsg.streaming = false
-        const parsed = parseInterrupt(rawText || aiMsg.content)
-        aiMsg.content = rawText || aiMsg.content
         aiMsg.pendingApproval = true
-        aiMsg.toolName = parsed.toolName
-        aiMsg.toolArgs = parsed.toolArgs
+        aiMsg.tools = data.tools
         status.value = 'awaiting-approval'
       },
       onDone: () => {
@@ -301,8 +307,7 @@ async function handleResume(approved: boolean) {
     <MessageList
       :messages="messages"
       :loading-history="loadingHistory"
-      @approve="handleResume(true)"
-      @reject="handleResume(false)"
+      @approve="handleResume"
     />
     <InputBox
       :disabled="status === 'streaming' || status === 'awaiting-approval' || loadingHistory"

@@ -240,7 +240,10 @@ class ChatService:
                             yield f"event: thread_created\ndata: {payload}\n\n"
 
                     interrupt_data = state.interrupts[-1].value
-                    yield interrupt_data['content']
+                    # 批量审批：interrupt_data 包含 tools 列表
+                    # 用专用 SSE 事件格式输出，前端据此区分中断数据与普通文本
+                    interrupt_payload = json.dumps(interrupt_data, ensure_ascii=False, default=str)
+                    yield f"event: tool_interrupt\ndata: {interrupt_payload}\n\n"
                     return
 
                 # 正常结束：若是新会话，创建 thread 记录并推送 thread_created 事件
