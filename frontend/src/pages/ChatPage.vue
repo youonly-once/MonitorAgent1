@@ -39,6 +39,19 @@ const threadId = computed(() => route.params.threadId as string | undefined)
 
 let abortCtrl: AbortController | null = null
 
+/**
+ * 内部路由切换标志位。
+ *
+ * 当 onThreadCreated 回调用 router.replace 把新会话的 URL 从 /chat 替换为
+ * /chat/{threadId} 时，会触发 route.params.threadId 的 watcher。若不加以区分，
+ * watcher 会执行 abortCtrl.abort() 中断正在进行的流，并调用 loadHistory 清空
+ * 当前消息列表——导致流式响应（尤其是工具审核中断）无法完整读取。
+ *
+ * 该标志位在 onThreadCreated 中置为 true，watcher 检测到后跳过 abort/loadHistory
+ * 并重置为 false，仅用于同步 URL 与当前会话状态。
+ */
+let internalThreadSwitch = false
+
 function genId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 }
@@ -71,7 +84,15 @@ watch(
   () => route.params.threadId,
   (newTid, oldTid) => {
     if (newTid === oldTid) return
-    // 取消正在进行的流
+
+    // 内部路由切换（onThreadCreated 触发的 router.replace）：仅同步 URL，
+    // 不中断当前流、不清空消息。流式响应仍在进行中，由 streamChat 的回调自行处理。
+    if (internalThreadSwitch) {
+      internalThreadSwitch = false
+      return
+    }
+
+    // 用户主动切换会话：取消正在进行的流
     if (abortCtrl) {
       abortCtrl.abort()
       abortCtrl = null
@@ -120,6 +141,9 @@ async function handleSend(text: string) {
       },
       onThreadCreated: (thread) => {
         // 新会话首次创建后：替换 URL（不留浏览历史）+ 通知 sidebar
+        // 设置标志位，让 route.params.threadId 的 watcher 跳过 abort/loadHistory，
+        // 避免中断当前正在进行的流式响应
+        internalThreadSwitch = true
         router.replace({ name: 'chat-thread', params: { threadId: thread.id } })
         prependThread(thread)
       },
