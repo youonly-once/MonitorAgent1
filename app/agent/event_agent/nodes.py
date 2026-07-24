@@ -20,8 +20,7 @@ from langgraph.config import get_stream_writer
 from langgraph.prebuilt import ToolNode
 from langgraph.types import interrupt
 
-from utils.json_util import format_json
-from utils.json_util import format_json_markdown
+from utils.json_util import format_json, format_json_markdown
 
 
 class ToolExecutorNode(ToolNode):
@@ -189,26 +188,28 @@ class ApproveToolNode:
         approved_tools = []
 
         for idx, tc in enumerate(total_tool_calls, 1):
+            # 高风险需要用户审批 TODO 不知道怎么拿工具风险信息
             if not self.parse_high_policy(tc["name"]):
                 writer(f"**[{type(self).__name__}]** 无需批准：{tc['name']}\n")
                 approved_tools.append(tc)
                 continue
             pretty_args = format_json_markdown(tc['args'])
-            writer(f"**[{type(self).__name__}]** ({idx}/{len(total_tool_calls)}) 请求确认：{tc['name']}({pretty_args if pretty_args else '无参'})\n")
+            pretty_args = pretty_args if pretty_args else '无参'
+            #writer(f"**[{type(self).__name__}]** ({idx}/{len(total_tool_calls)}) 请求确认：{tc['name']}({pretty_args if pretty_args else '无参'})\n")
             if self.prompt_engine:
                 try:
                     content = self.prompt_engine.render("tool/approval.txt", {
                         "tool_name": tc['name'],
-                        "tool_args": str(tc['args'])
+                        "tool_args": pretty_args
                     })
                 except Exception as e:
                     writer(f"**[{type(self).__name__}]** 模板渲染失败，使用默认提示词：{e}\n")
-                    content = f"请确认是否执行工具：{tc['name']}({tc['args']})"
+                    content = f"请确认是否执行工具：{tc['name']}({pretty_args})"
             else:
-                content = f"请确认是否执行工具：{tc['name']}({tc['args']})"
+                content = f"请确认是否执行工具：{tc['name']}({pretty_args})"
 
-                #高风险需要用户审批 TODO 不知道怎么拿工具风险信息
 
+            ####!!!注意！！！，每次中断恢复后是从这个节点从头开始执行，而不是在result这里
             result = interrupt({
                 "type": "tool_confirm",
                 "tool": tc,
