@@ -44,7 +44,7 @@ async function onDelete(id: string, e: Event) {
 </script>
 
 <template>
-  <aside class="flex w-60 flex-col border-r border-console-border bg-console-panel">
+  <aside class="flex h-full w-60 flex-col border-r border-console-border bg-console-panel">
     <!-- 顶部：新建会话 -->
     <div class="border-b border-console-border p-3">
       <button

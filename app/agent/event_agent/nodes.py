@@ -64,7 +64,7 @@ class ToolExecutorNode:
                 results.append(ToolMessage(content=msg, tool_call_id=tc_id))
                 continue
 
-            writer(f"[{type(self).__name__}] ({idx}/{len(tool_calls)}) 正在执行工具：{name}({args})\n")
+            writer(f"[{type(self).__name__}] ({idx}/{len(tool_calls)}) 正在执行工具：{name}({args if not args else '无参'})\n")
             try:
                 result = await tool.ainvoke(args)
                 # result 可能是字符串、ToolMessage 或其它带 content 的对象
@@ -76,7 +76,7 @@ class ToolExecutorNode:
                     content = str(result)
                 # 截断过长的结果用于日志展示
                 preview = content if len(content) <= 200 else content[:200] + "..."
-                writer(f"[{type(self).__name__}] 工具 {name} 执行成功，结果预览：{preview}\n")
+                writer(f"[{type(self).__name__}] 工具 {name} 执行成功，结果预览：```JSON{preview}```\n")
                 results.append(ToolMessage(content=content, tool_call_id=tc_id))
             except Exception as e:
                 err = f"工具 {name} 执行失败：{e}"

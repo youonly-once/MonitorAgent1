@@ -17,7 +17,7 @@ const sidebarOpen = ref(false)
 
     <!-- 左侧会话列表：桌面端常驻、移动端抽屉 -->
     <div
-      class="fixed inset-y-0 left-0 z-40 -translate-x-full transition-transform duration-200 md:relative md:translate-x-0"
+      class="fixed inset-y-0 left-0 z-40 -translate-x-full transition-transform duration-200 md:relative md:translate-x-0 md:h-full"
       :class="{ 'translate-x-0': sidebarOpen }"
     >
       <ThreadSidebar @select="sidebarOpen = false" />

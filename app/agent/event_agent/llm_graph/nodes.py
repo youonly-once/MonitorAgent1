@@ -117,16 +117,11 @@ class ContextCheckNode:
 
         max_ctx, max_out, threshold, keep_last = self._resolve_threshold_params(state)
 
-        system_prompt_tokens = 0
-        context_tokens = 0
-        messages_tokens = 0
-        max_out = 0
 
         ####################上一次如果有输出使用量 这次只需加上最新的消息即可
         usage = state.get("usage") or {}
         prev_total_tokens = usage.get("total") or 0
         messages = state.get("messages", []) or []
-        total = 0
         if prev_total_tokens>0 and messages:
             last_message = [messages[-1]]
             last_message_tokens = self.count_tokens_fn(last_message)
@@ -153,7 +148,7 @@ class ContextCheckNode:
         need_compress = total > threshold and can_compress
 
         writer(
-            f"[{type(self).__name__}] system={system_prompt_tokens}, "
+            f"[{type(self).__name__}] prev_total_tokens = {prev_total_tokens},system={system_prompt_tokens}, "
             f"context={context_tokens}, messages={messages_tokens}, "
             f"output预留={max_out}, 总计={total}, 阈值={threshold}, "
             f"消息数={len(messages)}, can_compress={can_compress}, "
