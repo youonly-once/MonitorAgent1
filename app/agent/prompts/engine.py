@@ -106,3 +106,7 @@ def load_prompt_template_engine(settings) -> PromptTemplateEngine:
     """
     template_dir = getattr(settings, "PROMPT_TEMPLATE_DIR", "app/prompts")
     return PromptTemplateEngine(template_dir)
+
+def parse_policy(desc):
+    if "风险: high" in desc:
+        return "high"

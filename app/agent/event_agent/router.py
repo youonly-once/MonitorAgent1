@@ -20,7 +20,7 @@ from langgraph.config import get_stream_writer
 from langgraph.constants import END
 from tiktoken import get_encoding
 
-from .nodes import ConfirmNode, ToolExecutorNode
+from .nodes import ApproveToolNode, ToolExecutorNode
 
 # 主图中 LLM 子图的节点名称（替换原 LlmNode.NAME）
 LLM_SUBGRAPH_NAME = "llm_subgraph"
@@ -79,7 +79,7 @@ def count_tokens(text: str | Iterable[BaseMessage]) -> int:
     return sum(count_tokens(_message_to_text(m)) for m in text)
 
 
-def create_tool_router(prompt_engine=None):
+def create_tool_approval_router(prompt_engine=None):
     """
     创建工具路由函数，支持提示词模板。
 
@@ -89,7 +89,7 @@ def create_tool_router(prompt_engine=None):
     Returns:
         function: 工具路由函数。
     """
-    def tool_router(state):
+    def tool_approval_router(state):
         """
         LLM 节点后的条件路由。
 
@@ -110,8 +110,8 @@ def create_tool_router(prompt_engine=None):
         message = messages[-1]
         if message.tool_calls:
             tool_names = [tc.get("name", "?") for tc in message.tool_calls]
-            writer(f"[tool_router] 检测到 {len(message.tool_calls)} 个 tool_calls：{tool_names} → 路由到 confirm\n")
-            return ConfirmNode.NAME
+            writer(f"**[tool_approval_router]** 检测到 {len(message.tool_calls)} 个 tool_calls：{tool_names} → 路由到 confirm\n")
+            return ApproveToolNode.NAME
 
         last_tool_idx = None
         for i in range(len(messages) - 1, -1, -1):
@@ -143,18 +143,18 @@ def create_tool_router(prompt_engine=None):
                               "请要么用修正后的参数重新调用工具，要么向用户明确说明无法完成的原因，" \
                               "不要只说\"换一种方式\"却不实际行动。"
                 messages.append(SystemMessage(content=content))
-                writer(f"[tool_router] 检测到工具失败后放弃，已发纠正提示 {nudge_count + 1}/{MAX_RETRY_COUNT} → 路由回 llm_subgraph\n")
+                writer(f"**[tool_approval_router]** 检测到工具失败后放弃，已发纠正提示 {nudge_count + 1}/{MAX_RETRY_COUNT} → 路由回 llm_subgraph\n")
                 return LLM_SUBGRAPH_NAME
             elif is_error:
-                writer(f"[tool_router] 工具失败但纠正次数已达上限 {MAX_RETRY_COUNT} → 结束流程\n")
+                writer(f"**[tool_approval_router]** 工具失败但纠正次数已达上限 {MAX_RETRY_COUNT} → 结束流程\n")
 
-        writer("[tool_router] 无 tool_calls 且无需重试 → 结束流程\n")
+        writer("**[tool_approval_router]** 无 tool_calls 且无需重试 → 结束流程\n")
         return END
 
-    return tool_router
+    return tool_approval_router
 
 
-def create_confirm_router(prompt_engine=None):
+def create_tool_decision_router(prompt_engine=None):
     """
     创建确认路由函数，支持提示词模板。
 
@@ -164,7 +164,7 @@ def create_confirm_router(prompt_engine=None):
     Returns:
         function: 确认路由函数。
     """
-    def confirm_router(state):
+    def tool_decision_router(state):
         """
         确认节点后的条件路由。
 
@@ -183,23 +183,23 @@ def create_confirm_router(prompt_engine=None):
         writer = get_stream_writer()
         approval_status = state.get("approval_status", "none")
         tool_calls = state.get("tool_calls", [])
-        writer(f"[confirm_router] approval_status={approval_status}, 已批准工具数={len(tool_calls)}\n")
+        writer(f"**[tool_decision_router]** approval_status={approval_status}, 已批准工具数={len(tool_calls)}\n")
         if approval_status in ["all", "partial"] and tool_calls:
-            writer(f"[confirm_router] → 路由到 tool 执行 {len(tool_calls)} 个工具\n")
+            writer(f"**[tool_decision_router]** → 路由到 tool 执行 {len(tool_calls)} 个工具\n")
             return ToolExecutorNode.NAME
         elif approval_status == "no_tools":
             state["messages"].append(AIMessage(content="没有检测到工具调用，尝试其它方法"))
-            writer("[confirm_router] → 路由回 llm_subgraph（无工具调用）\n")
+            writer("**[tool_decision_router]** → 路由回 llm_subgraph（无工具调用）\n")
             return LLM_SUBGRAPH_NAME
         elif approval_status == "none":
             state["messages"].append(
                 AIMessage(content="用户拒绝了所有工具调用，请用文字回答用户的问题")
             )
-            writer("[confirm_router] → 路由回 llm_subgraph（用户全部拒绝）\n")
+            writer("**[tool_decision_router]** → 路由回 llm_subgraph（用户全部拒绝）\n")
             return LLM_SUBGRAPH_NAME
         else:
-            writer("[confirm_router] → 兜底结束流程\n")
+            writer("**[tool_decision_router]** → 兜底结束流程\n")
             return END
 
-    return confirm_router
+    return tool_decision_router
 

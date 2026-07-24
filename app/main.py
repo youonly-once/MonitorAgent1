@@ -123,6 +123,6 @@ if __name__ == "__main__":
         "app.main:create_app",
         host=settings.API_HOST,
         port=settings.API_PORT,
-        reload=False,
+        reload=True,
         factory=True,
     )

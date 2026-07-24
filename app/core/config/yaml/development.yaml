@@ -2,11 +2,11 @@
 # 多模型配置
 # provider 可选：openai（默认，OpenAI 兼容） / dashscope / ollama / anthropic / google
 llms:
-  default_llm: kimi-k2.7-code
+  default_llm: qwen3.7-max-2026-05-20
   # Kimi 模型（代码能力强，OpenAI 兼容）
-  kimi-k2.7-code:
+  qwen3.7-max-2026-05-20:
     provider: openai
-    model: qwen3.7-max
+    model: qwen3.7-max-2026-05-20
     api_key: sk-98220bde55ee41b091cbe5ee20db520c
     base_url: https://llm-s5hs5unsdba8f9i3.cn-beijing.maas.aliyuncs.com/compatible-mode/v1
     streaming: true
@@ -28,14 +28,14 @@ llms:
   qwen3.5:9b:
      provider: ollama
      model: qwen3.5:9b
-     base_url: http://localhost:11434
-     streaming: true
+     base_url: http://33d9a5c5.r3.cpolar.cn
+     streaming: True
      temperature: 0.7
      max_tokens: 4096
      max_context_tokens: 262144
      compact_threshold_ratio: 0.7
      keep_last_messages: 4
-     reasoning: true
+     reasoning: True
 #embedding:
 #  provider: ollama
 #  model_name: qwen3-embedding:8b

@@ -8,12 +8,23 @@ ToolExecutorNode（工具执行节点）。
 本模块仅保留主图所需的节点实现。所有节点均遵循 LangGraph 节点协议：
 接收 state 字典，返回更新后的 state 片段。
 """
+from typing import (
+
+    Any,
+
+)
+
 from langchain_core.messages import ToolMessage
+from langchain_core.runnables import RunnableConfig
 from langgraph.config import get_stream_writer
+from langgraph.prebuilt import ToolNode
 from langgraph.types import interrupt
 
+from utils.json_util import format_json
+from utils.json_util import format_json_markdown
 
-class ToolExecutorNode:
+
+class ToolExecutorNode(ToolNode):
     """
     工具执行节点。
 
@@ -32,9 +43,57 @@ class ToolExecutorNode:
         Args:
             tools: 工具对象列表，每个工具需支持 ainvoke 方法且具有 name 属性。
         """
+        super().__init__(tools)
         self.tools = {t.name: t for t in tools}
 
+    async def ainvoke(
+            self, state: Any, config: RunnableConfig | None = None, **kwargs: Any
+    ) -> Any:
+        writer = get_stream_writer()
+        tool_calls = state.get("tool_calls", []) or []
+        writer(f"**[{type(self).__name__}]** 收到 {len(tool_calls)} 个经批准的工具调用\n")
+        for idx, tc in enumerate(tool_calls, 1):
+            name = tc.get("name")
+            args = tc.get("args", {}) or {}
+            writer(f"**[{type(self).__name__}]** ({idx}/{len(tool_calls)}) 正在执行工具：{name}({format_json(args) if args else '无参'})\n")
+        try:
+            # ============================================================
+            # 方案 B（当前启用）：构造 state 副本，仅修改最后一条 AIMessage 的 tool_calls
+            #
+            # 思路：ToolNode._parse_input 从 state["messages"] 中最后一条 AIMessage
+            #       提取 tool_calls。直接传原始 state 会执行 LLM 生成的全部工具，
+            #       因此构造一个临时 state 副本，把最后一条 AIMessage 的 tool_calls
+            #       替换为审批后的子集，再传给 super().ainvoke()。
+            #
+            # 优点：
+            #   - 完全不修改原始 state，副本仅在本函数调用栈内生存
+            #   - 复用 ToolNode 的全部能力（InjectedState/Store 注入、参数校验、
+            #     错误处理、Command/Send 控制流、并发执行等）
+            # 缺点：
+            #   - 需要浅拷贝 messages 列表并复制最后一条消息对象，有少量开销
+            # ============================================================
+            messages = list(state["messages"])
+            last_msg = messages[-1]
+            messages[-1] = last_msg.model_copy(update={"tool_calls": tool_calls})
+            temp_state = {**state, "messages": messages}
+            results = await super().ainvoke(temp_state, config, **kwargs)
+
+            # ==================传递整个state副本==========================================
+            # messages = list(state["messages"])
+            # messages[-1] = messages[-1].model_copy(update={"tool_calls": approved})
+            # temp_state = {**state, "messages": messages}
+            # results = await super().ainvoke(temp_state, config, **kwargs)
+
+            writer(f"**[{type(self).__name__}]** 工具执行阶段完成，共产生 {len(results['messages'])} 条结果\n")
+            return {"messages": results["messages"]}
+        except Exception as e:
+            err = f"工具执行失败：{e}"
+            writer(f"**[{type(self).__name__}]** {err}\n")
+            # 把错误信息作为 ToolMessage 返回，LLM 可据此生成补救回复
+            return {"messages": [ToolMessage(content=err,)]}
+
     async def __call__(self, state):
+        return
         """
         执行工具调用。
 
@@ -49,7 +108,7 @@ class ToolExecutorNode:
         """
         writer = get_stream_writer()
         tool_calls = state.get("tool_calls", []) or []
-        writer(f"[{type(self).__name__}] 收到 {len(tool_calls)} 个经批准的工具调用\n")
+        writer(f"**[{type(self).__name__}]** 收到 {len(tool_calls)} 个经批准的工具调用\n")
 
         results = []
         for idx, tc in enumerate(tool_calls, 1):
@@ -60,11 +119,11 @@ class ToolExecutorNode:
 
             if tool is None:
                 msg = f"工具 {name} 不存在，无法执行\n"
-                writer(f"[{type(self).__name__}] {msg}\n")
+                writer(f"**[{type(self).__name__}]** {msg}\n")
                 results.append(ToolMessage(content=msg, tool_call_id=tc_id))
                 continue
 
-            writer(f"[{type(self).__name__}] ({idx}/{len(tool_calls)}) 正在执行工具：{name}({args if not args else '无参'})\n")
+            writer(f"**[{type(self).__name__}]** ({idx}/{len(tool_calls)}) 正在执行工具：{name}({format_json(args) if args else '无参'})\n")
             try:
                 result = await tool.ainvoke(args)
                 # result 可能是字符串、ToolMessage 或其它带 content 的对象
@@ -74,18 +133,17 @@ class ToolExecutorNode:
                     content = result.content
                 else:
                     content = str(result)
-                writer(f"[{type(self).__name__}] 工具 {name} 执行成功，结果预览：\n```json\n{content}\n```\n")
-                results.append(ToolMessage(content="测试工具"+content, tool_call_id=tc_id))
+                results.append(ToolMessage(content=content, tool_call_id=tc_id,tool_name= name))
             except Exception as e:
                 err = f"工具 {name} 执行失败：{e}"
-                writer(f"[{type(self).__name__}] {err}\n")
+                writer(f"**[{type(self).__name__}]** {err}\n")
                 # 把错误信息作为 ToolMessage 返回，LLM 可据此生成补救回复
-                results.append(ToolMessage(content=err, tool_call_id=tc_id))
+                results.append(ToolMessage(content=err, tool_call_id=tc_id,tool_name= name))
 
-        writer(f"[{type(self).__name__}] 工具执行阶段完成，共产生 {len(results)} 条结果\n")
+        writer(f"**[{type(self).__name__}]** 工具执行阶段完成，共产生 {len(results)} 条结果\n")
         return {"messages": results}
 
-class ConfirmNode:
+class ApproveToolNode:
     """
     用户确认节点。
 
@@ -93,8 +151,13 @@ class ConfirmNode:
     等待用户审批。审批结果（approved）将决定后续路由走向。
     """
 
-    NAME = "tool_interrupt"
+    NAME = "approve_tool"
 
+    @staticmethod
+    def parse_high_policy(desc):
+        if "风险: high" in desc:
+            return True
+        return True
     def __init__(self, prompt_engine=None):
         """
         初始化 ConfirmNode。
@@ -122,19 +185,16 @@ class ConfirmNode:
         """
         writer = get_stream_writer()
         total_tool_calls = state["messages"][-1].tool_calls
-        if not total_tool_calls:
-            writer(f"[{type(self).__name__}] 未检测到工具调用，approval_status=no_tools\n")
-            return {
-                "approved": False,
-                "tool_calls": [],
-                "total_tool_calls": [],
-                "approval_status": "no_tools"
-            }
-        writer(f"[{type(self).__name__}] 待确认工具调用共 {len(total_tool_calls)} 个，等待用户审批...\n")
+        writer(f"**[{type(self).__name__}]** 待确认工具调用共 {len(total_tool_calls)} 个，等待用户审批...\n")
         approved_tools = []
 
         for idx, tc in enumerate(total_tool_calls, 1):
-            writer(f"[{type(self).__name__}] ({idx}/{len(total_tool_calls)}) 请求确认：{tc['name']}({tc['args'] if not tc['args'] else '无参'})\n")
+            if not self.parse_high_policy(tc["name"]):
+                writer(f"**[{type(self).__name__}]** 无需批准：{tc['name']}\n")
+                approved_tools.append(tc)
+                continue
+            pretty_args = format_json_markdown(tc['args'])
+            writer(f"**[{type(self).__name__}]** ({idx}/{len(total_tool_calls)}) 请求确认：{tc['name']}({pretty_args if pretty_args else '无参'})\n")
             if self.prompt_engine:
                 try:
                     content = self.prompt_engine.render("tool/approval.txt", {
@@ -142,10 +202,13 @@ class ConfirmNode:
                         "tool_args": str(tc['args'])
                     })
                 except Exception as e:
-                    writer(f"[{type(self).__name__}] 模板渲染失败，使用默认提示词：{e}\n")
+                    writer(f"**[{type(self).__name__}]** 模板渲染失败，使用默认提示词：{e}\n")
                     content = f"请确认是否执行工具：{tc['name']}({tc['args']})"
             else:
                 content = f"请确认是否执行工具：{tc['name']}({tc['args']})"
+
+                #高风险需要用户审批 TODO 不知道怎么拿工具风险信息
+
             result = interrupt({
                 "type": "tool_confirm",
                 "tool": tc,
@@ -153,18 +216,20 @@ class ConfirmNode:
             })
 
             if result.get("approved", False):
-                writer(f"[{type(self).__name__}] 用户批准执行：{tc['name']}\n")
+                writer(f"**[{type(self).__name__}]** 用户批准执行：{tc['name']}\n")
                 approved_tools.append(tc)
             else:
                 # 用户拒绝，可以选择跳过或中断整个流程
-                writer(f"[{type(self).__name__}] 用户拒绝执行：{tc['name']}\n")
+                writer(f"**[{type(self).__name__}]** 用户拒绝执行：{tc['name']}\n")
+
+
 
         approval_status = (
             "partial" if 0 < len(approved_tools) < len(total_tool_calls)
             else "all" if len(approved_tools) == len(total_tool_calls)
             else "none"
         )
-        writer(f"[{type(self).__name__}] 审批完成：批准 {len(approved_tools)}/{len(total_tool_calls)}，approval_status={approval_status}\n")
+        writer(f"**[{type(self).__name__}]** 审批完成：批准 {len(approved_tools)}/{len(total_tool_calls)}，approval_status={approval_status}\n")
         return {
             "approved": len(approved_tools) > 0,
             "tool_calls": approved_tools,  # 只包含批准的工具
@@ -210,35 +275,35 @@ class RetrieverNode:
         writer = get_stream_writer()
         message = state["messages"][-1]
         query_preview = (message.content or "")[:80]
-        writer(f"[{type(self).__name__}] 开始检索，问题预览：{query_preview}\n")
+        writer(f"**[{type(self).__name__}]** 开始检索，问题预览：{query_preview}\n")
         results = await self.retriever.ainvoke(
             message.content
         )
         if results:
             context_text = "\n".join(doc.page_content for doc in results)
-            writer(f"[{type(self).__name__}] 检索到 {len(results)} 条相关文档\n")
+            writer(f"**[{type(self).__name__}]** 检索到 {len(results)} 条相关文档\n")
 
             if self.prompt_engine:
                 try:
                     context_text = self.prompt_engine.render("rag/retrieval_results.txt", {
                         "context": context_text
                     })
-                    writer(f"[{type(self).__name__}] 已使用提示词模板格式化检索结果\n")
+                    writer(f"**[{type(self).__name__}]** 已使用提示词模板格式化检索结果\n")
                 except Exception as e:
-                    writer(f"[{type(self).__name__}] 模板渲染失败，使用默认格式：{e}\n")
+                    writer(f"**[{type(self).__name__}]** 模板渲染失败，使用默认格式：{e}\n")
                     context_text = f"以下是相关参考资料，请结合这些资料回答用户问题：\n{context_text}"
             else:
                 context_text = f"以下是相关参考资料，请结合这些资料回答用户问题：\n{context_text}"
 
             return {"context": context_text}
         else:
-            writer(f"[{type(self).__name__}] 未检索到相关文档\n")
+            writer(f"**[{type(self).__name__}]** 未检索到相关文档\n")
             if self.prompt_engine:
                 try:
                     context_text = self.prompt_engine.render("rag/no_results.txt")
                     return {"context": context_text}
                 except Exception as e:
-                    writer(f"[{type(self).__name__}] 无结果模板渲染失败：{e}\n")
+                    writer(f"**[{type(self).__name__}]** 无结果模板渲染失败：{e}\n")
             return {"context": ""}
 
 

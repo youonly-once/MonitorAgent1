@@ -9,8 +9,10 @@ import json
 import logging
 import uuid
 
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import HumanMessage, ToolMessage
 from starlette.responses import StreamingResponse
+
+from utils.json_util import format_json_markdown
 
 logger = logging.getLogger(__name__)
 
@@ -206,10 +208,13 @@ class ChatService:
                         yield str(event)
                         continue
                     if mode == "messages":
-                        # messages 模式: data 为 (chunk, metadata)
+                        # messages 模式: data 为 (chunk, metadata)#节点返回新的key为messages的值时会输出
                         chunk, metadata = data
                         if chunk.content:
-                            yield chunk.content
+                            if isinstance(chunk,ToolMessage):
+                                yield format_json_markdown(chunk.content,chunk.name)
+                            else:
+                                yield chunk.content
                     elif mode == "custom":
                         # custom 模式: data 为 writer 推送的中间消息
                         if data:

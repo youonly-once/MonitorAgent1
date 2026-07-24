@@ -113,19 +113,25 @@ class ContextCheckNode:
         Returns:
             dict: 包含 token_count 和 need_compress 的状态更新。
         """
+
         writer = get_stream_writer()
 
         max_ctx, max_out, threshold, keep_last = self._resolve_threshold_params(state)
 
 
         ####################上一次如果有输出使用量 这次只需加上最新的消息即可
+        system_prompt_tokens = 0
+        context_tokens = 0
+        messages_tokens = 0
+
         usage = state.get("usage") or {}
-        prev_total_tokens = usage.get("total") or 0
+        prev_total_tokens = usage.get("total_tokens") or 0
         messages = state.get("messages", []) or []
         if prev_total_tokens>0 and messages:
             last_message = [messages[-1]]
             last_message_tokens = self.count_tokens_fn(last_message)
             total = prev_total_tokens + last_message_tokens
+
         else:
             #首次消息时 工具没有被统计，但是第一次发送消息上下文不长。第一次消息可通过限制消息长度？
             # 统计消息历史 token
@@ -148,7 +154,7 @@ class ContextCheckNode:
         need_compress = total > threshold and can_compress
 
         writer(
-            f"[{type(self).__name__}] prev_total_tokens = {prev_total_tokens},system={system_prompt_tokens}, "
+            f"**[{type(self).__name__}]** prev_total_tokens = {prev_total_tokens},system={system_prompt_tokens}, "
             f"context={context_tokens}, messages={messages_tokens}, "
             f"output预留={max_out}, 总计={total}, 阈值={threshold}, "
             f"消息数={len(messages)}, can_compress={can_compress}, "
@@ -299,7 +305,7 @@ class ContextCompactNode:
         # 至少要留 keep_last 条
         if len(messages) <= keep_last:
             writer(
-                f"[{type(self).__name__}] 当前消息数 {len(messages)} <= "
+                f"**[{type(self).__name__}]** 当前消息数 {len(messages)} <= "
                 f"保留阈值 {keep_last}，无需压缩\n"
             )
             return {}
@@ -310,12 +316,12 @@ class ContextCompactNode:
         history_text = self._format_history(to_compact)
         if not history_text:
             writer(
-                f"[{type(self).__name__}] 待压缩历史为空，跳过压缩\n"
+                f"**[{type(self).__name__}]** 待压缩历史为空，跳过压缩\n"
             )
             return {}
 
         writer(
-            f"[{type(self).__name__}] 准备压缩 {len(to_compact)} 条历史消息，"
+            f"**[{type(self).__name__}]** 准备压缩 {len(to_compact)} 条历史消息，"
             f"保留最近 {len(kept)} 条，使用模型 {model_name}\n"
         )
 
@@ -327,7 +333,7 @@ class ContextCompactNode:
                     {"target_tokens": 1024},
                 )
             except Exception as e:
-                writer(f"[{type(self).__name__}] 加载摘要模板失败，使用默认：{e}\n")
+                writer(f"**[{type(self).__name__}]** 加载摘要模板失败，使用默认：{e}\n")
                 compact_system = (
                     "请把以下对话历史压缩为简洁的事实摘要，保留关键信息，"
                     "删除寒暄和重复表达，输出纯文本，不要使用 Markdown 标题。"
@@ -361,18 +367,18 @@ class ContextCompactNode:
             summary_text = (final.content or "").strip()
         except Exception as e:
             writer(
-                f"[{type(self).__name__}] 摘要生成失败：{e}，降级为截断\n"
+                f"**[{type(self).__name__}]** 摘要生成失败：{e}，降级为截断\n"
             )
             return self._fallback_truncate(messages, keep_last)
 
         if not summary_text:
             writer(
-                f"[{type(self).__name__}] 摘要结果为空，降级为截断\n"
+                f"**[{type(self).__name__}]** 摘要结果为空，降级为截断\n"
             )
             return self._fallback_truncate(messages, keep_last)
 
         writer(
-            f"[{type(self).__name__}] 摘要生成完成，长度={len(summary_text)} 字符"
+            f"**[{type(self).__name__}]** 摘要生成完成，长度={len(summary_text)} 字符"
             f"（约 {len(summary_text) // 2} tokens 估算）\n"
         )
 
@@ -394,7 +400,7 @@ class ContextCompactNode:
         updates.append(summary_message)
 
         writer(
-            f"[{type(self).__name__}] 上下文压缩完成：删除 {len(to_compact)} 条，"
+            f"**[{type(self).__name__}]** 上下文压缩完成：删除 {len(to_compact)} 条，"
             f"保留 {len(kept)} 条，追加 1 条摘要消息\n"
         )
 
@@ -523,7 +529,7 @@ class LlmNode:
         msg_count = len(state["messages"])
 
         writer(
-            f"\n[{type(self).__name__}] 进入 LLM 节点，当前消息数：{msg_count}，"
+            f"\n**[{type(self).__name__}]** 进入 LLM 节点，当前消息数：{msg_count}，"
             f"模型：{model_name or 'default'}\n"
         )
 
@@ -563,16 +569,16 @@ class LlmNode:
         if final_message.tool_calls:
             tool_names = [tc.get("name", "?") for tc in final_message.tool_calls]
             writer(
-                f"\n\n[{type(self).__name__}] 推理完成，产生 {len(final_message.tool_calls)} "
+                f"\n\n**[{type(self).__name__}]** 推理完成，产生 {len(final_message.tool_calls)} "
                 f"个工具调用：{tool_names}\n\n"
             )
         else:
-            writer(f"\n\n[{type(self).__name__}] 推理完成，未触发工具调用。\n")
+            writer(f"\n\n**[{type(self).__name__}]** 推理完成，未触发工具调用。\n")
 
         if final_message.usage_metadata:
             metadata = final_message.usage_metadata
             writer(
-                f"[{type(self).__name__}] input={metadata.get('input_tokens', 0)}, "
+                f"[**{type(self).__name__}]** input={metadata.get('input_tokens', 0)}, "
                 f"output={metadata.get('output_tokens', 0)}, "
                 f"total={metadata.get('total_tokens', 0)}\n\n"
             )

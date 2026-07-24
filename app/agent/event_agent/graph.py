@@ -26,14 +26,14 @@ from langgraph.graph import StateGraph
 from utils.image_util import display_graph
 from .llm_graph.graph import create_llm_subgraph
 from .nodes import (
-    ConfirmNode,
+    ApproveToolNode,
     RetrieverNode,
     ToolExecutorNode,
 )
 from .router import (
     LLM_SUBGRAPH_NAME,
-    create_tool_router,
-    create_confirm_router,
+    create_tool_approval_router,
+    create_tool_decision_router,
 )
 from .state import EventState
 
@@ -64,7 +64,7 @@ def create_event_graph(
 
     # 主图节点
     retrieval_node = RetrieverNode(retriever=retriever, prompt_engine=prompt_engine)
-    confirm_node = ConfirmNode(prompt_engine)
+    confirm_node = ApproveToolNode(prompt_engine)
     executor_node = ToolExecutorNode(mcp_tools)
 
     # LLM 子图：封装 context_check -> compact(循环) -> prompt -> llm
@@ -76,11 +76,11 @@ def create_event_graph(
 
     builder.add_node(RetrieverNode.NAME, retrieval_node)
     builder.add_node(LLM_SUBGRAPH_NAME, llm_subgraph)
-    builder.add_node(ConfirmNode.NAME, confirm_node)
+    builder.add_node(ApproveToolNode.NAME, confirm_node)
     builder.add_node(ToolExecutorNode.NAME, executor_node)
 
-    tool_router = create_tool_router(prompt_engine)
-    confirm_router = create_confirm_router(prompt_engine)
+    tool_approve_router = create_tool_approval_router(prompt_engine)
+    tool_decision_router = create_tool_decision_router(prompt_engine)
 
     # 入口：RAG 检索
     builder.add_edge(START, RetrieverNode.NAME)
@@ -91,9 +91,9 @@ def create_event_graph(
     # LLM 子图输出后，根据是否有 tool_calls 决定走向
     builder.add_conditional_edges(
         LLM_SUBGRAPH_NAME,
-        tool_router,
+        tool_approve_router,
         {
-            ConfirmNode.NAME: ConfirmNode.NAME,
+            ApproveToolNode.NAME: ApproveToolNode.NAME,
             LLM_SUBGRAPH_NAME: LLM_SUBGRAPH_NAME,
             END: END
         }
@@ -101,8 +101,8 @@ def create_event_graph(
 
     # 确认节点后根据审批结果决定走向
     builder.add_conditional_edges(
-        ConfirmNode.NAME,
-        confirm_router,
+        ApproveToolNode.NAME,
+        tool_decision_router,
         {
             ToolExecutorNode.NAME: ToolExecutorNode.NAME,
             LLM_SUBGRAPH_NAME: LLM_SUBGRAPH_NAME,
