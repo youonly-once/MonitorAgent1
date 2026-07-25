@@ -32,8 +32,10 @@ class ResumeRequest(BaseModel):
             空列表表示全部拒绝。
     """
 
-    thread_id: str = Field(..., description="会话 ID")
+    thread_id: str = Field(..., min_length=1, description="会话 ID")
     approved_indices: list[int] = Field(
         default_factory=list,
         description="被批准执行的工具索引列表，空列表表示全部拒绝",
     )
+
+    model_name: str | None = Field(None, description="模型名称，留空使用默认模型")

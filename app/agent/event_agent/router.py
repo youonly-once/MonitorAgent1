@@ -129,6 +129,7 @@ def create_tool_approval_router(prompt_engine=None):
                 1 for m in messages
                 if isinstance(m, SystemMessage) and "重新调用工具" in m.content
             )
+            #MAX_RETRY_COUNT 是全局的，如果多个协程会有安全问题？
             if is_error and nudge_count < MAX_RETRY_COUNT:
                 if prompt_engine:
                     try:
@@ -192,6 +193,7 @@ def create_tool_decision_router(prompt_engine=None):
             writer("**[tool_decision_router]** → 路由回 llm_subgraph（无工具调用）\n")
             return LLM_SUBGRAPH_NAME
         elif approval_status == "none":
+            #TODO 如何添加提示词呢？
             state["messages"].append(
                 AIMessage(content="用户拒绝了所有工具调用，请用文字回答用户的问题，请换用其它工具，如无其它工具请考虑其它方法，实在不行给用户解决思路。")
             )

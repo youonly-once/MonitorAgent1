@@ -4,15 +4,13 @@ Agent 业务服务模块。
 封装对 LangGraph 编译后图实例的各种调用方式，包括同步调用、
 流式调用以及中断恢复等高层操作。
 """
-
 import json
 import logging
 import uuid
 
 from langchain_core.messages import HumanMessage, ToolMessage
+from langgraph.types import Command
 from starlette.responses import StreamingResponse
-
-from utils.json_util import format_json_markdown
 
 logger = logging.getLogger(__name__)
 
@@ -37,82 +35,48 @@ class ChatService:
         """
         self.graph = graph
         self.thread_service = thread_service
-
-    async def agent_invoke(self, user_id, message, model_name: str | None = None):
+    async def chat_resume(self, user_id: str, msg: dict, thread_id: str, model_name: str | None = None):
         """
-        单次调用图实例，完成一次完整的推理或工具执行流程。
+        以 SSE 流式方式执行对话（基于 astream 多模式流）。
 
-        Args:
-            user_id: 用户唯一标识，用于线程隔离。
-            message: 用户发送的消息对象（HumanMessage）。
-            model_name: 可选的模型名称，指定使用哪个 LLM 模型。
+        同时捕获 LLM 流式输出（messages 模式）和节点通过 get_stream_writer
+        推送的中间状态信息（custom 模式），确保前端能看到工具执行状态、
+        错误信息等中间消息，而非仅最终回复。
 
-        Returns:
-            dict: 图执行结束后的完整状态字典。
-        """
-        config = {
-            "configurable": {
-                "thread_id": user_id
-            }
-        }
-
-        input_state = {"messages": [message]}
-        if model_name:
-            input_state["model_name"] = model_name
-
-        return await self.graph.ainvoke(
-            input_state,
-            config=config
-        )
-
-    async def agent_stream(self,user_id, msg: str):
-        """
-        以 SSE 流式方式执行对话（基于 astream）。
+        惰性会话创建策略（ChatGPT 式）：
+        - thread_id 为空时由本方法生成 UUID 作为 thread_id 传给 LangGraph；
+        - 流正常结束后（未中断），若该 thread_id 在 auth DB 中尚无记录，
+          则按首条用户消息前若干字符创建 thread 记录；
+        - 通过 SSE 末尾的 `event: thread_created` 事件把 thread_id 推回前端，
+          前端据此替换 URL（router.replace）并更新 sidebar。
 
         Args:
             user_id: 用户唯一标识。
             msg: 用户输入的原始文本消息。
+            thread_id: 可选的会话 ID。前端切换历史会话时传入；
+                新建会话场景下传 None，由本方法生成。
+            model_name: 可选的模型名称，指定使用哪个 LLM 模型。
 
         Returns:
             StreamingResponse: SSE 流式响应。
         """
         config = {
             "configurable": {
-                "thread_id": user_id
+                "thread_id": thread_id
             }
         }
+        # 使用 astream 方法同时捕获 messages 和 custom 模式
+        # subgraphs=True 确保能捕获子图内部节点的 writer 输出
+        stream = self.graph.astream(
+            Command(resume=msg),
+            stream_mode=["messages", "custom"],
+            subgraphs=True,
+            config=config)
 
-        async def event_generator():
-            async for chunk in await self.graph.astream(HumanMessage(content=msg), config=config):
-                if "__interrupt__" in chunk:
-                    yield f"data: {str((chunk['__interrupt__'][-1]).value['tool'])}\n\n"
-                    return
-                for node_name, node_output in chunk.items():
-                    if "messages" in node_output:
-                        msg_obj = node_output["messages"][-1]
-                        content = msg_obj.content
+        return await self.astream_output(stream, thread_id, user_id, None, False)
 
-                        if isinstance(content, list):
-                            content = str(content[0]) if content else ""
-                        elif content is None:
-                            content = ""
 
-                        if content:
-                            yield f"data: {content}\n\n"
-
-            yield "data: [DONE]\n\n"
-
-        return StreamingResponse(
-            event_generator(),
-            media_type="text/event-stream",
-            headers={
-                "Cache-Control": "no-cache",
-                "X-Accel-Buffering": "no",
-                "Connection": "keep-alive",
-            }
-        )
-
-    async def agent_stream_messages(self, user_id: str, msg: str, thread_id: str = None, model_name: str | None = None):
+    async def chat_astream(self, user_id: str, msg: str, thread_id: str = None, model_name: str | None = None):
         """
         以 SSE 流式方式执行对话（基于 astream 多模式流）。
 
@@ -145,14 +109,18 @@ class ChatService:
         input_state = {"messages": [HumanMessage(content=msg)]}
         if model_name:
             input_state["model_name"] = model_name
+
+        # 使用 astream 方法同时捕获 messages 和 custom 模式
+        # subgraphs=True 确保能捕获子图内部节点的 writer 输出
         stream = self.graph.astream(
             input_state,
             config=config,
             stream_mode=["messages", "custom"], subgraphs=True
         )
-        return await self.agent_stream_output(stream, thread_id, user_id, msg, is_new_thread)
+        return await self.astream_output(stream, thread_id, user_id, msg, is_new_thread)
 
-    async def agent_stream_output(
+
+    async def astream_output(
         self,
         stream,
         thread_id: str,
@@ -212,9 +180,8 @@ class ChatService:
                         chunk, metadata = data
                         if chunk.content:
                             if isinstance(chunk,ToolMessage):
-                                yield format_json_markdown(chunk.content,chunk.name)
-                            else:
-                                yield chunk.content
+                               continue
+                            yield chunk.content
                     elif mode == "custom":
                         # custom 模式: data 为 writer 推送的中间消息
                         if data:

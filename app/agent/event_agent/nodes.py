@@ -8,6 +8,7 @@ ToolExecutorNode（工具执行节点）。
 本模块仅保留主图所需的节点实现。所有节点均遵循 LangGraph 节点协议：
 接收 state 字典，返回更新后的 state 片段。
 """
+import asyncio
 from typing import (
 
     Any,
@@ -45,46 +46,60 @@ class ToolExecutorNode(ToolNode):
         super().__init__(tools)
         self.tools = {t.name: t for t in tools}
 
+    async def streaming_tool_node(self,tool_calls: list):
+        """自定义支持流式产出工具结果的节点"""
+        writer = get_stream_writer()
+        writer(f"**[{type(self).__name__}]** 收到 {len(tool_calls)} 个经批准的工具调用\n")
+
+        # 构造所有工具的异步执行任务
+        tasks = [
+            self.execute_single_tool(idx,tc,len(tool_calls))
+            for idx, tc in enumerate(tool_calls, 1)
+        ]
+
+        # 使用 as_completed，哪个工具先跑完就先 yield 哪个的结果
+        for coro in asyncio.as_completed(tasks):
+            result = await coro
+            # 实时流式产出单个工具的执行结果
+            yield result
+
+    async def execute_single_tool(self,idx,tool_call: dict,total_count) -> ToolMessage:
+        """执行单个工具调用的标准辅助函数"""
+        writer = get_stream_writer()
+        name = tool_call.get("name")
+        args = tool_call.get("args", {}) or {}
+        tool = self.tools.get(name)
+        writer(
+            f"**[{type(self).__name__}]** ({idx}/{total_count}) "
+            f"正在执行工具({name})，参数：{format_json(args) if args else '无参'}\n")
+
+        try:
+            # 异步调用具体的工具
+            observation = await tool.ainvoke(args)
+        except Exception as e:
+            observation = f"Error: {e}"
+
+        return ToolMessage(
+            content=str(observation),
+            tool_call_id=tool_call["id"],
+            name = name,
+            args = args
+        )
+
     async def ainvoke(
             self, state: Any, config: RunnableConfig | None = None, **kwargs: Any
     ) -> Any:
         writer = get_stream_writer()
         tool_calls = state.get("tool_calls", []) or []
-        writer(f"**[{type(self).__name__}]** 收到 {len(tool_calls)} 个经批准的工具调用\n")
-        for idx, tc in enumerate(tool_calls, 1):
-            name = tc.get("name")
-            args = tc.get("args", {}) or {}
-            writer(f"**[{type(self).__name__}]** ({idx}/{len(tool_calls)}) 正在执行工具：{name}({format_json(args) if args else '无参'})\n")
+        results =[]
         try:
-            # ============================================================
-            # 方案 B（当前启用）：构造 state 副本，仅修改最后一条 AIMessage 的 tool_calls
-            #
-            # 思路：ToolNode._parse_input 从 state["messages"] 中最后一条 AIMessage
-            #       提取 tool_calls。直接传原始 state 会执行 LLM 生成的全部工具，
-            #       因此构造一个临时 state 副本，把最后一条 AIMessage 的 tool_calls
-            #       替换为审批后的子集，再传给 super().ainvoke()。
-            #
-            # 优点：
-            #   - 完全不修改原始 state，副本仅在本函数调用栈内生存
-            #   - 复用 ToolNode 的全部能力（InjectedState/Store 注入、参数校验、
-            #     错误处理、Command/Send 控制流、并发执行等）
-            # 缺点：
-            #   - 需要浅拷贝 messages 列表并复制最后一条消息对象，有少量开销
-            # ============================================================
-            messages = list(state["messages"])
-            last_msg = messages[-1]
-            messages[-1] = last_msg.model_copy(update={"tool_calls": tool_calls})
-            temp_state = {**state, "messages": messages}
-            results = await super().ainvoke(temp_state, config, **kwargs)
+            async for chunk in self.streaming_tool_node(tool_calls):
+                results.append(chunk)
+                writer(f"**[{type(self).__name__}]** 工具执行完成({chunk.name})，结果： {format_json(chunk.content)}\n")
 
-            # ==================传递整个state副本==========================================
-            # messages = list(state["messages"])
-            # messages[-1] = messages[-1].model_copy(update={"tool_calls": approved})
-            # temp_state = {**state, "messages": messages}
-            # results = await super().ainvoke(temp_state, config, **kwargs)
 
-            writer(f"**[{type(self).__name__}]** 工具执行阶段完成，共产生 {len(results['messages'])} 条结果\n")
-            return {"messages": results["messages"]}
+            writer(f"**[{type(self).__name__}]** 工具执行阶段完成，共产生 {len(results)} 条结果\n")
+            return {"messages": results}
         except Exception as e:
             err = f"工具执行失败：{e}"
             writer(f"**[{type(self).__name__}]** {err}\n")
@@ -93,54 +108,6 @@ class ToolExecutorNode(ToolNode):
 
     async def __call__(self, state):
         return
-        """
-        执行工具调用。
-
-        从 state["tool_calls"] 读取经用户批准的工具调用列表，
-        逐个执行；捕获异常并通过 stream writer 推送错误信息。
-
-        Args:
-            state: 当前图状态，需包含 tool_calls（经批准的工具列表）和 messages。
-
-        Returns:
-            dict: 包含 messages 键的状态更新片段，值为工具执行结果 ToolMessage 列表。
-        """
-        writer = get_stream_writer()
-        tool_calls = state.get("tool_calls", []) or []
-        writer(f"**[{type(self).__name__}]** 收到 {len(tool_calls)} 个经批准的工具调用\n")
-
-        results = []
-        for idx, tc in enumerate(tool_calls, 1):
-            name = tc.get("name")
-            args = tc.get("args", {}) or {}
-            tc_id = tc.get("id")
-            tool = self.tools.get(name)
-
-            if tool is None:
-                msg = f"工具 {name} 不存在，无法执行\n"
-                writer(f"**[{type(self).__name__}]** {msg}\n")
-                results.append(ToolMessage(content=msg, tool_call_id=tc_id))
-                continue
-
-            writer(f"**[{type(self).__name__}]** ({idx}/{len(tool_calls)}) 正在执行工具：{name}({format_json(args) if args else '无参'})\n")
-            try:
-                result = await tool.ainvoke(args)
-                # result 可能是字符串、ToolMessage 或其它带 content 的对象
-                if isinstance(result, str):
-                    content = result
-                elif hasattr(result, "content"):
-                    content = result.content
-                else:
-                    content = str(result)
-                results.append(ToolMessage(content=content, tool_call_id=tc_id,tool_name= name))
-            except Exception as e:
-                err = f"工具 {name} 执行失败：{e}"
-                writer(f"**[{type(self).__name__}]** {err}\n")
-                # 把错误信息作为 ToolMessage 返回，LLM 可据此生成补救回复
-                results.append(ToolMessage(content=err, tool_call_id=tc_id,tool_name= name))
-
-        writer(f"**[{type(self).__name__}]** 工具执行阶段完成，共产生 {len(results)} 条结果\n")
-        return {"messages": results}
 
 class ApproveToolNode:
     """
@@ -156,7 +123,7 @@ class ApproveToolNode:
     def parse_high_policy(desc):
         if "风险: high" in desc:
             return True
-        return False
+        return True
     def __init__(self, prompt_engine=None):
         """
         初始化 ConfirmNode。

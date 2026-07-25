@@ -11,12 +11,8 @@ Chat 相关 API 路由模块。
 业务请求类只需继承 BaseRequest 即可自动获得通用字段注入。
 """
 
-import threading
-
 from dependency_injector.wiring import inject, Provide
 from fastapi import APIRouter, Depends, HTTPException
-from langchain_core.messages import HumanMessage
-from langgraph.types import Command
 
 from core.container.app_container import AppContainer
 from modules.auth.auth_models import User
@@ -29,42 +25,6 @@ router = APIRouter(
     prefix="/agent",
     tags=["Agent"],
 )
-
-
-@router.post("/chat", response_model=list | str)
-@inject
-async def chat(
-    req: ChatRequest,
-    current_user: User = Depends(get_current_user),
-    chat_service: ChatService = Depends(
-        Provide[AppContainer.chat_container.chat_service]
-    ),
-    thread_service: ThreadService = Depends(
-        Provide[AppContainer.thread_container.thread_service]
-    ),
-):
-    """
-    单次对话接口。
-
-    Args:
-        req: 聊天请求体，包含 msg、thread_id、model_name。
-        current_user: 当前登录用户（由鉴权依赖注入）。
-        chat_service: ChatService 实例。
-        thread_service: ThreadService 实例（用于 thread_id 属主校验）。
-
-    Returns:
-        list | str: 中断信息列表或 LLM 文本回复。
-    """
-    print(threading.current_thread())
-    tid = req.thread_id or current_user.id
-    if req.thread_id:
-        thread = await thread_service.get_thread(req.thread_id, current_user.id)
-        if not thread:
-            raise HTTPException(status_code=403, detail="无权访问该会话或会话不存在")
-    result = await chat_service.agent_invoke(tid, HumanMessage(content=req.msg), req.model_name)
-    if "__interrupt__" in result:
-        return (result["__interrupt__"][-1]).value["tool"]
-    return result["messages"][-1].content
 
 
 @router.post("/chat-stream")
@@ -95,12 +55,11 @@ async def chat_stream(
     Returns:
         StreamingResponse: SSE 流式响应。
     """
-    print(threading.current_thread())
     if req.thread_id:
         thread = await thread_service.get_thread(req.thread_id, current_user.id)
         if not thread:
             raise HTTPException(status_code=403, detail="无权访问该会话或会话不存在")
-    return await chat_service.agent_stream_messages(
+    return await chat_service.chat_astream(
         current_user.id,
         req.msg,
         req.thread_id,
@@ -136,17 +95,12 @@ async def resume(
     if not thread:
         raise HTTPException(status_code=403, detail="无权访问该会话或会话不存在")
 
-    config = {
-        "configurable": {
-            "thread_id": req.thread_id
-        }
-    }
-    result = chat_service.graph.astream(
-        Command(resume={"approved_indices": req.approved_indices}),
-        config,
-        stream_mode=["messages", "custom"], subgraphs=True
-    )
-    return await chat_service.agent_stream_output(result, req.thread_id)
+    return await chat_service.chat_resume(
+        current_user.id,
+       {"approved_indices": req.approved_indices},
+        req.thread_id,
+        req.model_name
+         )
 
 
 @router.get("/models")
