@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import type { ChatMessage } from '@/types/message'
 import MessageBubble from './MessageBubble.vue'
 import ToolApprovalCard from './ToolApprovalCard.vue'
@@ -15,18 +15,49 @@ const emit = defineEmits<{
 }>()
 
 const scrollRef = ref<HTMLDivElement | null>(null)
+const isAtBottom = ref(true)
+
+const BOTTOM_THRESHOLD = 60
 
 // 当前待审批的消息（取最后一条 pendingApproval）
 const pendingMessage = computed<ChatMessage | undefined>(() =>
   [...props.messages].reverse().find((m) => m.pendingApproval),
 )
 
+function checkAtBottom() {
+  const el = scrollRef.value
+  if (!el) return true
+  const distance = el.scrollHeight - el.scrollTop - el.clientHeight
+  return distance < BOTTOM_THRESHOLD
+}
+
+function handleScroll() {
+  isAtBottom.value = checkAtBottom()
+}
+
+onMounted(() => {
+  const el = scrollRef.value
+  if (el) {
+    el.addEventListener('scroll', handleScroll, { passive: true })
+    isAtBottom.value = checkAtBottom()
+  }
+})
+
+onBeforeUnmount(() => {
+  const el = scrollRef.value
+  if (el) {
+    el.removeEventListener('scroll', handleScroll)
+  }
+})
+
 // 消息变化时自动滚到底部
-// 但有 pendingApproval 时不滚动，避免把刚输出的内容推下去干扰用户阅读
+// 条件：1. 没有 pendingApproval（避免干扰用户阅读审批内容）
+//      2. 用户当前在底部（用户向上滚动看历史时，不强制拉回）
 watch(
   () => props.messages.map((m) => `${m.id}:${m.content.length}:${m.reasoning?.length ?? 0}`).join('|'),
   async () => {
-    if (pendingMessage.value) return  // 有审批卡片时，保持当前滚动位置
+    if (pendingMessage.value) return
+    if (!isAtBottom.value) return
     await nextTick()
     const el = scrollRef.value
     if (el) el.scrollTop = el.scrollHeight
