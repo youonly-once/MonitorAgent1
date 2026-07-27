@@ -294,6 +294,16 @@ export interface ModelsResponse {
   default_model?: string
 }
 
+export async function stopChat(threadId: string): Promise<boolean> {
+  const resp = await authedFetch('/agent/chat-stop', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ thread_id: threadId }),
+  })
+  const data = await resp.json()
+  return data.success === true
+}
+
 export async function fetchAvailableModels(): Promise<ModelsResponse> {
   const resp = await authedFetch('/agent/models')
   return resp.json()

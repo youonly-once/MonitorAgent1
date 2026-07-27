@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import InputBox from '@/components/InputBox.vue'
 import MessageList from '@/components/MessageList.vue'
 import StatusBar from '@/components/StatusBar.vue'
-import { resumeChat, streamChat } from '@/api/agent'
+import { resumeChat, stopChat, streamChat } from '@/api/agent'
 import { getThreadMessages } from '@/api/threads'
 import { useThreads } from '@/composables/useThreads'
 import { useModelSelect } from '@/composables/useModelSelect'
@@ -107,8 +107,23 @@ watch(
   },
 )
 
+/** 中止当前正在进行的流 */
+function abortCurrentStream() {
+  if (abortCtrl) {
+    abortCtrl.abort()
+    abortCtrl = null
+    const streamingMsg = [...messages.value].reverse().find((m) => m.role === 'ai' && m.streaming)
+    if (streamingMsg) {
+      streamingMsg.streaming = false
+    }
+  }
+}
+
 /** 发送一条新消息 */
 async function handleSend(text: string) {
+  // 如果当前正在流式输出，先中止旧流（允许任务执行中再发消息）
+  abortCurrentStream()
+
   // 用户消息
   messages.value.push({
     id: genId(),
@@ -152,6 +167,7 @@ async function handleSend(text: string) {
         aiMsg.pendingApproval = true
         aiMsg.tools = data.tools
         status.value = 'awaiting-approval'
+        abortCtrl = null
       },
       onDone: () => {
         aiMsg.streaming = false
@@ -160,18 +176,36 @@ async function handleSend(text: string) {
           if (idx !== -1) messages.value.splice(idx, 1)
         }
         status.value = 'idle'
+        abortCtrl = null
       },
       onError: (err) => {
         aiMsg.streaming = false
         aiMsg.isError = true
         aiMsg.content = `连接失败：${err.message}`
         status.value = 'error'
+        abortCtrl = null
       },
     },
     abortCtrl.signal,
     threadId.value,
     selectedModel.value || undefined,
   )
+}
+
+/** 用户点击停止按钮 */
+async function handleStop() {
+  // 先通知后端取消任务，让服务端主动 cancel
+  if (threadId.value) {
+    try {
+      await stopChat(threadId.value)
+    } catch (err) {
+      console.error('停止任务失败：', err)
+    }
+  }
+
+  // 再断开前端 SSE 连接并清理本地状态
+  abortCurrentStream()
+  status.value = 'idle'
 }
 
 /** 用户点击批准 / 拒绝 */
@@ -182,6 +216,9 @@ async function handleResume(approvedIndices: number[]) {
     console.error('恢复流程需要 thread_id')
     return
   }
+
+  // 恢复流程前同样先中止任何正在进行的流
+  abortCurrentStream()
 
   const prevContent = pending.content
   pending.pendingApproval = false
@@ -232,6 +269,7 @@ async function handleResume(approvedIndices: number[]) {
         aiMsg.pendingApproval = true
         aiMsg.tools = data.tools
         status.value = 'awaiting-approval'
+        abortCtrl = null
       },
       onDone: () => {
         aiMsg.streaming = false
@@ -240,12 +278,14 @@ async function handleResume(approvedIndices: number[]) {
           if (idx !== -1) messages.value.splice(idx, 1)
         }
         status.value = 'idle'
+        abortCtrl = null
       },
       onError: (err) => {
         aiMsg.streaming = false
         aiMsg.isError = true
         aiMsg.content = `恢复失败：${err.message}`
         status.value = 'error'
+        abortCtrl = null
       },
     },
     abortCtrl.signal,
@@ -310,8 +350,10 @@ async function handleResume(approvedIndices: number[]) {
       @approve="handleResume"
     />
     <InputBox
-      :disabled="status === 'streaming' || status === 'awaiting-approval' || loadingHistory"
+      :disabled="status === 'awaiting-approval' || loadingHistory"
+      :is-streaming="status === 'streaming'"
       @send="handleSend"
+      @stop="handleStop"
     />
   </div>
 </template>

@@ -4,13 +4,17 @@ Agent 业务服务模块。
 封装对 LangGraph 编译后图实例的各种调用方式，包括同步调用、
 流式调用以及中断恢复等高层操作。
 """
+import asyncio
 import json
 import logging
 import uuid
 
 from langchain_core.messages import HumanMessage, ToolMessage
 from langgraph.types import Command
+from typing import Dict, Optional
 from starlette.responses import StreamingResponse
+
+from modules.chat.task_manager import TaskManager
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +29,7 @@ class ChatService:
             仅在需要惰性创建 thread / 拉取历史等场景下使用。
     """
 
-    def __init__(self, graph, thread_service=None):
+    def __init__(self, graph, thread_service=None,task_manager:TaskManager = None):
         """
         初始化 ChatService。
 
@@ -35,6 +39,7 @@ class ChatService:
         """
         self.graph = graph
         self.thread_service = thread_service
+        self.task_manager = task_manager
     async def chat_resume(self, user_id: str, msg: dict, thread_id: str, model_name: str | None = None):
         """
         以 SSE 流式方式执行对话（基于 astream 多模式流）。
@@ -160,6 +165,8 @@ class ChatService:
         }
 
         async def event_generator():
+            current = asyncio.current_task()
+            await self.task_manager.register_task(thread_id, current)
             try:
                 async for event in stream:
                     # subgraphs=True:
@@ -232,6 +239,8 @@ class ChatService:
                 yield str(e)
                 print(e)
                 yield "data: [DONE]\n\n"
+            finally:
+                await self.task_manager.remove_task(thread_id, current)
 
         return StreamingResponse(
             event_generator(),

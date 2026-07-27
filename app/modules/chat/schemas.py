@@ -22,6 +22,17 @@ class ChatRequest(BaseModel):
     model_name: str | None = Field(None, description="模型名称，留空使用默认模型")
 
 
+class StopRequest(BaseModel):
+    """
+    停止任务请求体。
+
+    Attributes:
+        thread_id: 要停止的会话 ID。
+    """
+
+    thread_id: str = Field(..., min_length=1, description="会话 ID")
+
+
 class ResumeRequest(BaseModel):
     """
     中断恢复请求体（批量审批）。

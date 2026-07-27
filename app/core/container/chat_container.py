@@ -16,6 +16,7 @@ Chat 业务子容器模块。
 from dependency_injector import containers, providers
 
 from modules.chat.chat_service import ChatService
+from modules.chat.task_manager import TaskManager
 
 
 class ChatContainer(containers.DeclarativeContainer):
@@ -30,9 +31,10 @@ class ChatContainer(containers.DeclarativeContainer):
 
     graph = providers.Dependency()
     thread_service = providers.Dependency()
-
+    task_manager = providers.Singleton(TaskManager)
     chat_service = providers.Factory(
         ChatService,
         graph=graph,
         thread_service=thread_service,
+        task_manager = task_manager,
     )

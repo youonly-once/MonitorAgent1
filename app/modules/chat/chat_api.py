@@ -18,7 +18,8 @@ from core.container.app_container import AppContainer
 from modules.auth.auth_models import User
 from modules.auth.dependencies import get_current_user
 from modules.chat.chat_service import ChatService
-from modules.chat.schemas import ChatRequest, ResumeRequest
+from modules.chat.schemas import ChatRequest, ResumeRequest, StopRequest
+from modules.chat.task_manager import TaskManager
 from modules.thread.thread_service import ThreadService
 
 router = APIRouter(
@@ -65,7 +66,39 @@ async def chat_stream(
         req.thread_id,
         req.model_name
     )
+@router.post("/chat-stop")
+@inject
+async def chat_stop(
+    req: StopRequest,
+    current_user: User = Depends(get_current_user),
+    task_manager: TaskManager = Depends(
+        Provide[AppContainer.chat_container.task_manager]
+    ),
+    thread_service: ThreadService = Depends(
+        Provide[AppContainer.thread_container.thread_service]
+    ),
+):
+    """
+    手动取消指定会话的当前流式任务。
 
+    Args:
+        req: 停止请求体，包含 thread_id。
+        current_user: 当前登录用户。
+        task_manager: TaskManager 实例。
+        thread_service: ThreadService 实例（用于 thread_id 属主校验）。
+
+    Returns:
+        dict: 包含 success 字段，表示是否成功找到并取消了任务。
+    """
+    if req.thread_id:
+        thread = await thread_service.get_thread(req.thread_id, current_user.id)
+        if not thread:
+            raise HTTPException(status_code=403, detail="无权访问该会话或会话不存在")
+    else:
+        raise HTTPException(status_code=422, detail="缺少 thread_id 参数")
+
+    success = await task_manager.cancel_task(req.thread_id)
+    return {"success": success}
 
 @router.post("/resume")
 @inject

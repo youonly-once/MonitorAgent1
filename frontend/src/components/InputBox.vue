@@ -3,10 +3,12 @@ import { computed, nextTick, ref, watch } from 'vue'
 
 const props = defineProps<{
   disabled?: boolean
+  isStreaming?: boolean
 }>()
 
 const emit = defineEmits<{
   send: [text: string]
+  stop: []
 }>()
 
 const text = ref('')
@@ -19,6 +21,10 @@ function submit() {
   const t = text.value.trim()
   text.value = ''
   emit('send', t)
+}
+
+function stop() {
+  emit('stop')
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -61,6 +67,14 @@ watch(
           @keydown="onKeydown"
         />
 
+        <button
+          v-if="isStreaming"
+          type="button"
+          class="border border-signal-err/60 bg-signal-err/10 px-4 py-1.5 font-mono text-xs tracking-wider text-signal-err transition hover:bg-signal-err/25 hover:shadow-[0_0_16px_rgba(220,38,38,0.25)]"
+          @click="stop"
+        >
+          [ STOP ]
+        </button>
         <button
           type="button"
           :disabled="!canSend"
