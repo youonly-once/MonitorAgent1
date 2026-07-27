@@ -11,7 +11,6 @@ import uuid
 
 from langchain_core.messages import HumanMessage, ToolMessage
 from langgraph.types import Command
-from typing import Dict, Optional
 from starlette.responses import StreamingResponse
 
 from modules.chat.task_manager import TaskManager
@@ -166,7 +165,8 @@ class ChatService:
 
         async def event_generator():
             current = asyncio.current_task()
-            await self.task_manager.register_task(thread_id, current)
+            if self.task_manager:
+                await self.task_manager.register_task(thread_id, current)
             try:
                 async for event in stream:
                     # subgraphs=True:
@@ -234,13 +234,15 @@ class ChatService:
                         yield f"event: thread_created\ndata: {payload}\n\n"
 
                 yield "data: [DONE]\n\n"
-
+            except asyncio.CancelledError as e:
+                yield '\n<span style="color:red">用户取消</span>'
+                yield "data: [DONE]\n\n"
             except Exception as e:
-                yield str(e)
-                print(e)
+                yield '\n<span style="color:red">'+str(e)+'</span>'
                 yield "data: [DONE]\n\n"
             finally:
-                await self.task_manager.remove_task(thread_id, current)
+                if self.task_manager:
+                    await self.task_manager.remove_task(thread_id, current)
 
         return StreamingResponse(
             event_generator(),
