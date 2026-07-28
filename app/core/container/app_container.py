@@ -8,10 +8,16 @@
     基础设施层：agent_container（组装 LangGraph 图）
     业务层：    auth_container / thread_container（共享 auth engine）
     业务层：    chat_container（依赖 agent_container.graph + thread_container）
+
+RAG 工具注入流程：
+    rag_container.retriever → create_rag_tool() → rag_tools
+    rag_tools + mcp_tools → llm_container (绑定到 LLM)
+    rag_tools + mcp_tools → agent_container (工具执行)
 """
 
 from dependency_injector import containers, providers
 
+from agent.tools.rag_search import create_rag_tool
 from core.container.agent_container import AgentContainer
 from core.container.auth_container import AuthContainer
 from core.container.chat_container import ChatContainer
@@ -23,6 +29,23 @@ from core.container.rag_container import RagContainer
 from core.container.thread_container import ThreadContainer
 
 
+def _assemble_all_tools(mcp_tools, rag_tools):
+    """
+    合并 MCP 工具与 RAG 工具为统一工具列表。
+
+    Args:
+        mcp_tools: MCP 工具列表（可为空/None）。
+        rag_tools: RAG 工具列表（可为空/None）。
+
+    Returns:
+        list: 合并后的工具列表。
+    """
+    all_tools = list(mcp_tools or [])
+    if rag_tools:
+        all_tools.extend(rag_tools)
+    return all_tools
+
+
 class AppContainer(containers.DeclarativeContainer):
     """
     应用根容器，聚合所有业务子容器。
@@ -31,8 +54,10 @@ class AppContainer(containers.DeclarativeContainer):
         config_container: 配置子容器，管理环境变量与配置加载。
         db_container: 数据库子容器，管理 Checkpointer 生命周期。
         mcp_container: MCP 子容器，管理 MCP 客户端与工具缓存。
-        llm_container: LLM 子容器，管理大模型实例与工具绑定。
         rag_container: RAG 子容器，管理检索器实例。
+        rag_tools: 从检索器创建的 RAG 工具列表。
+        all_tools: 合并 MCP + RAG 的完整工具列表。
+        llm_container: LLM 子容器，管理大模型实例与工具绑定。
         agent_container: Agent 基础设施子容器，组装 LangGraph 图。
         auth_container: 认证子容器，管理用户库 engine / session / AuthService。
         thread_container: 会话子容器，管理 ThreadService（复用 auth engine）。
@@ -54,21 +79,35 @@ class AppContainer(containers.DeclarativeContainer):
         settings=config_container.settings
     )
 
-    llm_container = providers.Container(
-        LLMContainer,
-        settings=config_container.settings,
-        mcp_tools=mcp_container.mcp_tools,
-    )
-
     rag_container = providers.Container(
         RagContainer,
         settings=config_container.settings,
     )
 
+    # 创建 RAG 工具（闭包绑定 vector_store，工具方法内支持 LLM 动态传参 k/score_threshold）
+    rag_tools = providers.Factory(
+        lambda vector_store: [create_rag_tool(vector_store)] if vector_store else [],
+        vector_store=rag_container.vector_store,
+    )
+
+    # 合并所有工具（MCP + RAG）
+    all_tools = providers.Callable(
+        _assemble_all_tools,
+        mcp_tools=mcp_container.mcp_tools,
+        rag_tools=rag_tools,
+    )
+
+    llm_container = providers.Container(
+        LLMContainer,
+        settings=config_container.settings,
+        mcp_tools=mcp_container.mcp_tools,
+        extra_tools=rag_tools,
+    )
+
     # Agent 基础设施层：只组装 LangGraph 图，不涉及业务逻辑
     agent_container = providers.Container(
         AgentContainer,
-        mcp_tools=mcp_container.mcp_tools,
+        mcp_tools=all_tools,
         checkpointer=db_container.checkpointer,
         retriever=rag_container.retriever,
         prompt_engine=llm_container.prompt_engine,

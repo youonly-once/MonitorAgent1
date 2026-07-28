@@ -4,6 +4,12 @@ Event Agent 的路由模块。
 提供条件边（conditional edges）所需的路由函数，根据当前状态决定图的走向。
 支持提示词模板引擎，用于动态生成重试提示等消息。
 
+RAG 工具模式说明：
+- RAG 检索已改为标准工具（通过 create_rag_tool 工厂函数创建）
+- LLM 可自主决定何时调用检索工具
+- 检索结果以 ToolMessage 形式回流给 LLM
+- 所有工具（包括 RAG）走统一的审批与执行流程
+
 注意：上下文压缩路由已迁移至 llm_graph 子图内部，
 本模块仅保留 tool_router / confirm_router 和 token 计数工具函数。
 """
@@ -22,7 +28,7 @@ from tiktoken import get_encoding
 
 from .nodes import ApproveToolNode, ToolExecutorNode
 
-# 主图中 LLM 子图的节点名称（替换原 LlmNode.NAME）
+# 主图中 LLM 子图的节点名称
 LLM_SUBGRAPH_NAME = "llm_subgraph"
 
 MAX_RETRY_COUNT = 3
@@ -81,36 +87,43 @@ def count_tokens(text: str | Iterable[BaseMessage]) -> int:
 
 def create_tool_approval_router(prompt_engine=None):
     """
-    创建工具路由函数，支持提示词模板。
+    创建工具审批路由函数，支持提示词模板。
+
+    所有工具（包括 RAG 检索工具和 MCP 工具）走统一审批流程：
+    - 有 tool_calls → 路由到 ApproveToolNode 等待用户审批
+    - 无 tool_calls → 检测工具失败重试或结束流程
 
     Args:
         prompt_engine: 提示词模板引擎实例。
 
     Returns:
-        function: 工具路由函数。
+        function: 工具审批路由函数。
     """
     def tool_approval_router(state):
         """
         LLM 节点后的条件路由。
 
         判断最后一条消息是否包含 tool_calls：
-        - 若有，则路由到 "confirm" 节点等待用户审批；
+        - 若有，则路由到 ApproveToolNode 等待用户审批；
         - 若无，则检测是否存在"工具失败后放弃"的情况：
           若最近一条 ToolMessage 为错误结果，且累计纠正次数未超过 MAX_RETRY_COUNT，
-          则追加一条 SystemMessage 推动模型重新尝试，并路由回 "llm_subgraph"；否则结束流程（END）。
+          则追加一条 SystemMessage 推动模型重新尝试，并路由回 llm_subgraph；否则结束流程（END）。
 
         Args:
             state: 当前图状态，包含 messages 列表。
 
         Returns:
-            str: "confirm"、"llm_subgraph" 或 END。
+            str: ApproveToolNode.NAME、LLM_SUBGRAPH_NAME 或 END。
         """
         writer = get_stream_writer()
         messages = state["messages"]
         message = messages[-1]
         if message.tool_calls:
             tool_names = [tc.get("name", "?") for tc in message.tool_calls]
-            writer(f"**[tool_approval_router]** 检测到 {len(message.tool_calls)} 个 tool_calls：{tool_names} → 路由到 confirm\n")
+            writer(
+                f"**[tool_approval_router]** 检测到 {len(message.tool_calls)} 个 "
+                f"tool_calls：{tool_names} → 路由到 confirm\n"
+            )
             return ApproveToolNode.NAME
 
         last_tool_idx = None
@@ -126,28 +139,38 @@ def create_tool_approval_router(prompt_engine=None):
                 or "不存在" in last_tool_msg.content
             )
             nudge_count = sum(
-                1 for m in messages
+                1
+                for m in messages
                 if isinstance(m, SystemMessage) and "重新调用工具" in m.content
             )
-            #MAX_RETRY_COUNT 是全局的，如果多个协程会有安全问题？
             if is_error and nudge_count < MAX_RETRY_COUNT:
                 if prompt_engine:
                     try:
                         content = prompt_engine.render("tool/retry.txt", {})
                     except Exception as e:
                         writer(f"[tool_router] 模板渲染失败，使用默认提示词：{e}\n")
-                        content = "你刚才的工具调用失败了，但当前回复没有包含新的工具调用。" \
-                                  "请要么用修正后的参数重新调用工具，要么向用户明确说明无法完成的原因，" \
-                                  "不要只说\"换一种方式\"却不实际行动。"
+                        content = (
+                            "你刚才的工具调用失败了，但当前回复没有包含新的工具调用。"
+                            "请要么用修正后的参数重新调用工具，要么向用户明确说明无法完成的原因，"
+                            '不要只说"换一种方式"却不实际行动。'
+                        )
                 else:
-                    content = "你刚才的工具调用失败了，但当前回复没有包含新的工具调用。" \
-                              "请要么用修正后的参数重新调用工具，要么向用户明确说明无法完成的原因，" \
-                              "不要只说\"换一种方式\"却不实际行动。"
+                    content = (
+                        "你刚才的工具调用失败了，但当前回复没有包含新的工具调用。"
+                        "请要么用修正后的参数重新调用工具，要么向用户明确说明无法完成的原因，"
+                        '不要只说"换一种方式"却不实际行动。'
+                    )
                 messages.append(SystemMessage(content=content))
-                writer(f"**[tool_approval_router]** 检测到工具失败后放弃，已发纠正提示 {nudge_count + 1}/{MAX_RETRY_COUNT} → 路由回 llm_subgraph\n")
+                writer(
+                    f"**[tool_approval_router]** 检测到工具失败后放弃，"
+                    f"已发纠正提示 {nudge_count + 1}/{MAX_RETRY_COUNT} → 路由回 llm_subgraph\n"
+                )
                 return LLM_SUBGRAPH_NAME
             elif is_error:
-                writer(f"**[tool_approval_router]** 工具失败但纠正次数已达上限 {MAX_RETRY_COUNT} → 结束流程\n")
+                writer(
+                    f"**[tool_approval_router]** 工具失败但纠正次数已达上限 "
+                    f"{MAX_RETRY_COUNT} → 结束流程\n"
+                )
 
         writer("**[tool_approval_router]** 无 tool_calls 且无需重试 → 结束流程\n")
         return END

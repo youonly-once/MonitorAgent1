@@ -200,16 +200,20 @@ def create_llm_instance(llm_config):
     return build_chat_model(llm_config)
 
 
-def create_llm_with_tools(llm_config, mcp_tools):
+def create_llm_with_tools(llm_config, mcp_tools, extra_tools=None):
     """
     根据 LLMConfig 创建已绑定工具的 LLM 实例（按 provider 路由）。
 
     Args:
         llm_config: LLMConfig 对象。
         mcp_tools: MCP 工具对象列表。
+        extra_tools: 额外工具对象列表（如 RAG 检索工具），会与 mcp_tools 合并。
 
     Returns:
         BaseChatModel: 已绑定工具的模型实例。
     """
     llm = build_chat_model(llm_config)
-    return llm.bind_tools(mcp_tools)
+    all_tools = list(mcp_tools or [])
+    if extra_tools:
+        all_tools.extend(extra_tools)
+    return llm.bind_tools(all_tools)

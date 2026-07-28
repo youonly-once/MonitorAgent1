@@ -1,13 +1,17 @@
 """
 LLM 容器模块。
 
-负责管理大语言模型实例的创建，以及将 MCP 工具绑定到模型上，
+负责管理大语言模型实例的创建，以及将 MCP 工具 + RAG 工具绑定到模型上，
 生成支持工具调用的 llm_with_tools 实例。
 
 支持多模型配置：
 - 配置文件中可定义多个模型（llms 字典）
 - 通过模型名称动态获取对应模型实例
 - 保留单模型兼容模式（default_llm）
+
+支持额外工具注入（如 RAG 检索工具）：
+- 通过 extra_tools 依赖注入额外工具列表
+- 工厂函数会自动合并 MCP 工具与额外工具
 """
 
 from dependency_injector import containers, providers
@@ -16,13 +20,14 @@ from core.llm.llm_factory import create_llm_with_tools
 from agent.prompts.engine import load_prompt_template_engine
 
 
-def create_llms_factory(settings, mcp_tools):
+def create_llms_factory(settings, mcp_tools, extra_tools=None):
     """
     根据配置创建所有模型实例的工厂函数。
 
     Args:
         settings: 应用配置对象，需包含 llms 字典。
         mcp_tools: MCP 工具对象列表。
+        extra_tools: 额外工具对象列表（如 RAG 检索工具），会与 mcp_tools 合并。
 
     Returns:
         dict: 模型标识到已绑定工具的模型实例的映射，包含 default_llm 字符串键。
@@ -35,7 +40,8 @@ def create_llms_factory(settings, mcp_tools):
                 continue
             llms[model_key] = create_llm_with_tools(
                 llm_config=llm_config,
-                mcp_tools=mcp_tools
+                mcp_tools=mcp_tools,
+                extra_tools=extra_tools,
             )
     return llms
 
@@ -47,35 +53,25 @@ class LLMContainer(containers.DeclarativeContainer):
     Attributes:
         settings: 外部注入的配置依赖。
         mcp_tools: 外部注入的 MCP 工具列表依赖。
-        llm: 基础大模型单例（未绑定工具），兼容旧接口。
-        llm_with_tools: 已绑定 MCP 工具的大模型单例，兼容旧接口。
+        extra_tools: 外部注入的额外工具列表依赖（如 RAG 检索工具）。
         llms: 多模型实例字典，键为模型标识，值为已绑定工具的模型实例。
         prompt_engine: 提示词模板引擎单例。
     """
 
     settings = providers.Dependency()
     mcp_tools = providers.Dependency()
-
-    # llm = providers.Singleton(
-    #     get_llm,
-    #     settings=settings
-    # )
-    #
-    # llm_with_tools = providers.Singleton(
-    #     get_llm_with_tools,
-    #     settings=settings,
-    #     mcp_tools=mcp_tools
-    # )
+    extra_tools = providers.Dependency()
 
     llms = providers.Singleton(
         create_llms_factory,
         settings=settings,
-        mcp_tools=mcp_tools
+        mcp_tools=mcp_tools,
+        extra_tools=extra_tools,
     )
 
     prompt_engine = providers.Singleton(
         load_prompt_template_engine,
-        settings=settings
+        settings=settings,
     )
 
     def get_llm_by_name(self, model_name: str):

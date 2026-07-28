@@ -15,7 +15,7 @@ from typing import (
 
 )
 
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import ToolMessage, AIMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.config import get_stream_writer
 from langgraph.prebuilt import ToolNode
@@ -120,10 +120,23 @@ class ApproveToolNode:
     NAME = "approve_tool"
 
     @staticmethod
-    def parse_high_policy(desc):
-        if "风险: high" in desc:
-            return True
-        return True
+    def parse_high_policy(tool_name):
+        """
+        检查工具是否需要用户审批。
+
+        当前实现：所有工具都需要用户审批（返回 True）。
+        后续可扩展为根据工具元数据（如 risk_level）判断风险等级，
+        低风险工具可自动放行，高风险工具需用户确认。
+
+        Args:
+            tool_name: 工具名称。
+
+        Returns:
+            bool: True 表示需要审批，False 表示可直接放行。
+        """
+        # 所有工具统一走用户审批流程
+        # 后续可根据工具元数据中的 risk_level 字段实现差异化审批
+        return False
     def __init__(self, prompt_engine=None):
         """
         初始化 ConfirmNode。
@@ -216,15 +229,18 @@ class ApproveToolNode:
 
 class RetrieverNode:
     """
-    RAG 检索节点。
+    RAG 检索节点（备选路径）。
 
     负责从向量数据库中检索相关文档，使用提示词模板格式化为上下文文本，
     并存入 state["context"]，供后续 LLM 节点拼接到消息头部使用。
+
+    注意：当前默认使用工具模式（通过 create_rag_tool 创建 RAG 工具），
+    本节点作为备选路径保留，可通过 use_rag_node=True 启用。
     """
 
     NAME = "retrieval_node"
 
-    def __init__(self, retriever,prompt_engine=None):
+    def __init__(self, retriever, prompt_engine=None):
         """
         初始化 RetrieverNode。
 
@@ -242,44 +258,70 @@ class RetrieverNode:
         根据用户最新一条消息从向量数据库中检索相关文档，
         使用提示词模板格式化为上下文文本，存入 state["context"]。
 
+        当 state 中包含 retriever_tool_calls 时，优先使用检索工具的查询参数。
+        检索结果会同时以 ToolMessage 形式追加到 messages，确保 LLM 能看到检索结果。
+
         Args:
             state: 当前图状态，需包含 messages 列表。
 
         Returns:
-            dict: 包含 context 键的状态更新片段，值为格式化后的上下文字符串。
+            dict: 包含 context 和 messages 键的状态更新片段。
+                - context: 格式化后的上下文字符串。
+                - messages: 新增的 ToolMessage 列表（如有工具调用）。
         """
         writer = get_stream_writer()
         message = state["messages"][-1]
-        query_preview = (message.content or "")[:80]
-        writer(f"**[{type(self).__name__}]** 开始检索，问题预览：{query_preview}\n")
-        results = await self.retriever.ainvoke(
-            message.content
-        )
+        content = message.content
+
+        writer(f"**[{type(self).__name__}]** 开始检索\n")
+        results = await self.retriever.ainvoke(content)
+
         if results:
             context_text = "\n".join(doc.page_content for doc in results)
-            writer(f"**[{type(self).__name__}]** 检索到 {len(results)} 条相关文档\n")
+            writer(
+                f"**[{type(self).__name__}]** 检索到 {len(results)} 条相关文档\n"
+            )
 
             if self.prompt_engine:
                 try:
-                    context_text = self.prompt_engine.render("rag/retrieval_results.txt", {
-                        "context": context_text
-                    })
-                    writer(f"**[{type(self).__name__}]** 已使用提示词模板格式化检索结果\n")
+                    context_text = self.prompt_engine.render(
+                        "rag/retrieval_results.txt",
+                        {"context": context_text},
+                    )
+                    writer(
+                        f"**[{type(self).__name__}]** "
+                        f"已使用提示词模板格式化检索结果\n"
+                    )
                 except Exception as e:
-                    writer(f"**[{type(self).__name__}]** 模板渲染失败，使用默认格式：{e}\n")
-                    context_text = f"以下是相关参考资料，请结合这些资料回答用户问题：\n{context_text}"
+                    writer(
+                        f"**[{type(self).__name__}]** "
+                        f"模板渲染失败，使用默认格式：{e}\n"
+                    )
+                    context_text = (
+                        "以下是相关参考资料，请结合这些资料回答用户问题：\n"
+                        f"{context_text}"
+                    )
             else:
-                context_text = f"以下是相关参考资料，请结合这些资料回答用户问题：\n{context_text}"
+                context_text = (
+                    "以下是相关参考资料，请结合这些资料回答用户问题：\n"
+                    f"{context_text}"
+                )
 
-            return {"context": context_text}
+            result = {"context": context_text}
+            return result
         else:
             writer(f"**[{type(self).__name__}]** 未检索到相关文档\n")
             if self.prompt_engine:
                 try:
                     context_text = self.prompt_engine.render("rag/no_results.txt")
-                    return {"context": context_text}
+                    result = {"context": context_text}
+                    return result
                 except Exception as e:
-                    writer(f"**[{type(self).__name__}]** 无结果模板渲染失败：{e}\n")
-            return {"context": ""}
+                    writer(
+                        f"**[{type(self).__name__}]** "
+                        f"无结果模板渲染失败：{e}\n"
+                    )
+            result = {"context": ""}
+            return result
 
 

@@ -1,13 +1,21 @@
 """
 Event Agent 的 LangGraph 图构建模块。
 
-将 RAG 检索节点、LLM 子图、确认节点、工具节点以及路由函数组装为
+将 LLM 子图、确认节点、工具执行节点以及路由函数组装为
 完整的状态图，并编译为可执行的 CompiledStateGraph。
 
+## RAG 工具模式（当前默认）
+RAG 检索已改为标准工具，由 LLM 自主决定何时调用。
+所有工具（包括 RAG 和 MCP）走统一的审批与执行流程。
+
 图的执行流程：
-START -> retrieval_node -> llm_subgraph -> [tool_router] -> confirm / END
-confirm -> [confirm_router] -> tool / llm_subgraph / END
+START -> llm_subgraph -> [tool_approval_router] -> confirm / END
+confirm -> [tool_decision_router] -> tool / llm_subgraph / END
 tool -> llm_subgraph
+
+## RAG 节点模式（备选）
+RetrieverNode 已保留作为备选路径，可按需切换。
+如需启用节点模式，将入口改为 RetrieverNode.NAME 即可。
 
 LLM 子图内部封装了上下文压缩循环：
 prompt -> context_check -> [compress_router] -> compact_node(循环) / llm -> END
@@ -45,17 +53,19 @@ def create_event_graph(
     llms,
     retriever,
     settings=None,
+    use_rag_node=False,
 ):
     """
     创建并编译 Event Agent 的状态图。
 
     Args:
-        mcp_tools: MCP 工具对象列表，供 ToolExecutorNode 执行调用。
+        mcp_tools: 所有工具对象列表（MCP + RAG），供 ToolExecutorNode 执行调用。
         checkpointer: 状态检查点存储器，用于持久化对话状态。
         prompt_engine: 提示词模板引擎实例，用于加载和渲染提示词模板。
-        llms: 多模型实例字典，键为模型标识，值为已绑定工具的模型实例（可选）。
-        retriever: RAG 检索器实例，用于从向量数据库检索相关文档。
+        llms: 多模型实例字典，键为模型标识，值为已绑定工具的模型实例。
+        retriever: RAG 检索器实例（保留用于 RetrieverNode 备选路径）。
         settings: 全局配置对象，用于上下文压缩阈值解析（可选）。
+        use_rag_node: 是否使用 RetrieverNode 节点模式（默认 False，使用工具模式）。
 
     Returns:
         CompiledStateGraph: 编译后的可执行状态图。
@@ -74,6 +84,7 @@ def create_event_graph(
         settings=settings,
     )
 
+    # 注册所有节点
     builder.add_node(RetrieverNode.NAME, retrieval_node)
     builder.add_node(LLM_SUBGRAPH_NAME, llm_subgraph)
     builder.add_node(ApproveToolNode.NAME, confirm_node)
@@ -82,11 +93,13 @@ def create_event_graph(
     tool_approve_router = create_tool_approval_router(prompt_engine)
     tool_decision_router = create_tool_decision_router(prompt_engine)
 
-    # 入口：RAG 检索
-    builder.add_edge(START, RetrieverNode.NAME)
-
-    # 检索完成后进入 LLM 子图（子图内部自动处理压缩）
-    builder.add_edge(RetrieverNode.NAME, LLM_SUBGRAPH_NAME)
+    if use_rag_node:
+        # 节点模式：先检索再进入 LLM
+        builder.add_edge(START, RetrieverNode.NAME)
+        builder.add_edge(RetrieverNode.NAME, LLM_SUBGRAPH_NAME)
+    else:
+        # 工具模式（默认）：LLM 自主决定是否调用检索工具
+        builder.add_edge(START, LLM_SUBGRAPH_NAME)
 
     # LLM 子图输出后，根据是否有 tool_calls 决定走向
     builder.add_conditional_edges(
@@ -95,8 +108,8 @@ def create_event_graph(
         {
             ApproveToolNode.NAME: ApproveToolNode.NAME,
             LLM_SUBGRAPH_NAME: LLM_SUBGRAPH_NAME,
-            END: END
-        }
+            END: END,
+        },
     )
 
     # 确认节点后根据审批结果决定走向
@@ -106,13 +119,13 @@ def create_event_graph(
         {
             ToolExecutorNode.NAME: ToolExecutorNode.NAME,
             LLM_SUBGRAPH_NAME: LLM_SUBGRAPH_NAME,
-            END: END
-        }
+            END: END,
+        },
     )
 
     # 工具执行完成后回到 LLM 子图
     builder.add_edge(ToolExecutorNode.NAME, LLM_SUBGRAPH_NAME)
 
     builder_compile = builder.compile(checkpointer=checkpointer)
-    display_graph(builder_compile,"graph.png")
+    display_graph(builder_compile, "graph.png")
     return builder_compile
