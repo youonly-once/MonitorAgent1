@@ -19,7 +19,7 @@ export default defineConfig({
   },
   server: {
     allowedHosts: [
-      '58398523.r3.cpolar.cn'
+      '2328372f.r15.cpolar.top'
     ],
       host: true,
     port: 5173,

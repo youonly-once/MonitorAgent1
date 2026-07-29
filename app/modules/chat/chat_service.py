@@ -285,9 +285,9 @@ class ChatService:
         """
         从 checkpointer 拉取指定会话的全部消息。
 
-        策略：遍历 state_history 中的所有 checkpoint，逆序收集消息，
-        通过 id 去重。这样即使 ContextCompactNode 压缩了当前 state，
-        历史 checkpoint 中仍保留完整原始消息。
+        增量压缩策略下 messages 数组**不再删除任何原始消息**，压缩结果存于
+        compressed_summary 单独字段，因此直接从当前 state 快照读取即可拿到
+        完整历史，无需遍历 state_history。
 
         不做权限校验（由 API 层负责），只负责读 LangGraph 状态。
 
@@ -297,7 +297,6 @@ class ChatService:
         Returns:
             list[dict]: 消息列表，每项含 role / content 字段。
         """
-        from collections import deque
         from langchain_core.messages import (
             AIMessage, HumanMessage, SystemMessage, ToolMessage,
         )
@@ -308,7 +307,7 @@ class ChatService:
             """将单条消息转换为前端展示的 dict，返回 None 表示应跳过。"""
             content = getattr(m, "content", "") or ""
 
-            # 过滤压缩摘要消息
+            # 兼容：若存在旧版以 HumanMessage 形式注入的摘要消息，仍需过滤
             if isinstance(content, str) and content.startswith(
                 "以下是更早对话的摘要"
             ):
@@ -339,30 +338,7 @@ class ChatService:
 
             return {"role": role, "content": content}
 
-        # 优先从 state_history 聚合完整历史
-        try:
-            result = deque()
-            seen_ids = set()
-
-            async for snap in self.graph.aget_state_history(config):
-                messages = snap.values.get("messages", []) if snap.values else []
-                # 逆序遍历，先处理新消息、后处理旧消息
-                for m in reversed(messages):
-                    mid = getattr(m, "id", None)
-                    if not mid or mid in seen_ids:
-                        continue
-                    seen_ids.add(mid)
-                    item = _message_to_dict(m)
-                    if item is not None:
-                        result.appendleft(item)
-
-            return list(result)
-        except Exception:
-            logger.exception(
-                "遍历 state_history 失败，回退到当前 state: thread_id=%s", thread_id
-            )
-
-        # 回退：从当前 state 快照读取（压缩后可能丢失早期消息）
+        # 增量压缩模式：当前 state.messages 已包含完整历史，直接读取
         state = await self.graph.aget_state(config)
         if not state or not state.values:
             return []

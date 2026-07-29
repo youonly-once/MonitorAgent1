@@ -12,8 +12,8 @@ llm -> END
 提示词在入口处渲染一次写入 state["system_prompt"]，
 context_check 与 llm 均从 state 读取，避免重复渲染。
 
-子图通过共享字段（messages、model_name、context、usage）与主图 EventState 自动同步，
-内部字段（need_compress、token_count、system_prompt、response）不外泄。
+子图通过共享字段（messages、model_name、context、usage、compressed_summary）
+与主图 EventState 自动同步；内部字段（need_compress、token_count、system_prompt、response）不外泄。
 """
 
 from langgraph.constants import START, END
@@ -33,7 +33,7 @@ def create_llm_subgraph(prompt_engine, llms, settings):
     Args:
         prompt_engine: 提示词模板引擎实例。
         llms: 多模型实例字典，键为模型标识，值为已绑定工具的模型实例。
-        settings: 全局配置对象（用于解析压缩阈值和 AGENT_NAME）。
+        settings: 全局配置对象（用于解析压缩阈值、keep_last、AGENT_NAME 等）。
 
     Returns:
         CompiledStateGraph: 编译后的子图实例，可直接作为主图的节点使用。
@@ -48,7 +48,8 @@ def create_llm_subgraph(prompt_engine, llms, settings):
     compact_node = ContextCompactNode(
         llms=llms, prompt_engine=prompt_engine, settings=settings
     )
-    llm_node = LlmNode(llms=llms)
+    # LlmNode 需要 settings 以读取 keep_last_messages，实现「摘要 + 最近 N 条」拼接
+    llm_node = LlmNode(llms=llms, settings=settings)
 
     builder.add_node(PromptNode.NAME, prompt_node)
     builder.add_node(ContextCheckNode.NAME, context_check_node)

@@ -32,7 +32,7 @@ llms:
      streaming: True
      temperature: 0.7
      max_tokens: 4096
-     max_context_tokens: 262144
+     max_context_tokens: 8192
      compact_threshold_ratio: 0.7
      keep_last_messages: 4
      reasoning: True

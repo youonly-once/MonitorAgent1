@@ -30,13 +30,13 @@ class ContextCheckNode:
     """
     上下文检查节点。
 
-    统计当前消息列表 + 系统提示词 + RAG 上下文 + 预估输出的总 token 数，
-    判断是否需要触发上下文压缩。
+    统计「系统提示词 + RAG 上下文 + compressed_summary 摘要 + 最近 keep_last 条消息」
+    + 预估输出的总 token 数，判断是否需要触发增量上下文压缩。
 
-    系统提示词由入口的 PromptNode 提前渲染并写入 state["system_prompt"]，
-    本节点直接读取使用，不再自行渲染，避免重复加载。
+    注意：不再依赖 usage.total_tokens 增量估算（因为压缩不删原消息，usage 无法体现压缩效果），
+    改为每次精确计算「将实际传给 LLM 的内容」的 token 数。
 
-    防止无限循环：当消息数不足以压缩（<= keep_last + 1）时，
+    防止无限循环：当可被挤压进新摘要的消息不足（<= 2 条）时，
     即使 token 超阈值也不再触发压缩，直接进入 LLM。
     """
 
@@ -101,63 +101,96 @@ class ContextCheckNode:
 
     async def __call__(self, state):
         """
-        统计 token 并判断是否需要压缩。
+        统计 token 并判断是否需要压缩；同时计算是否有新滑出消息需要增量并入摘要。
 
-        总占用 = 系统提示词 + RAG 上下文 + 消息历史 + 预估输出。
-        系统提示词从 state["system_prompt"] 读取（由 PromptNode 提前渲染）。
-        当总占用超过阈值且仍有足够消息可压缩时，设置 need_compress=True。
+        总占用 = 系统提示词 + RAG 上下文 + compressed_summary + 保留窗口消息 + 预估输出。
 
-        Args:
-            state: 当前子图状态，需包含 system_prompt（由 PromptNode 写入）。
+        保留窗口计算（与 LlmNode._build_llm_input_messages 保持一致）：
+        - last_compacted_index >= 0：保留窗口 = messages[last_compacted_index+1:]（摘要已覆盖前面）
+        - last_compacted_index < 0：保留窗口 = messages[0:]（无摘要时全发，避免丢失早期消息）
+
+        这样 token 计算和实际发送给模型的内容完全一致。
+
+        防死循环保护：
+        - 可压缩消息数 = (n - keep_last) - (last_compacted_index + 1)
+        - 当可压缩消息数 <= 2 时，即使 token 超阈值也跳过压缩，避免空转。
+
+        need_compress：token 总占用超过阈值 且 可压缩消息数充足。
 
         Returns:
-            dict: 包含 token_count 和 need_compress 的状态更新。
+            dict: 包含 token_count、need_compress 的状态更新。
         """
-
         writer = get_stream_writer()
-
         max_ctx, max_out, threshold, keep_last = self._resolve_threshold_params(state)
 
+        # 统计系统提示词 token
+        system_prompt = state.get("system_prompt") or ""
+        system_prompt_tokens = self.count_tokens_fn(system_prompt) if system_prompt else 0
 
-        ####################上一次如果有输出使用量 这次只需加上最新的消息即可
-        system_prompt_tokens = 0
-        context_tokens = 0
-        messages_tokens = 0
+        # 统计 RAG 上下文 token
+        context_text = state.get("context") or ""
+        context_tokens = self.count_tokens_fn(context_text) if context_text else 0
 
-        usage = state.get("usage") or {}
-        prev_total_tokens = usage.get("total_tokens") or 0
-        messages = state.get("messages", []) or []
-        if prev_total_tokens>0 and messages:
-            last_message = [messages[-1]]
-            last_message_tokens = self.count_tokens_fn(last_message)
-            total = prev_total_tokens + last_message_tokens
-
+        # 统计压缩摘要 token（包装前缀一起算，匹配 LlmNode 实际注入文本）
+        summary = state.get("compressed_summary") or ""
+        if summary:
+            wrapped_summary = (
+                "以下是更早对话的摘要（用于在上下文窗口不足时保留历史信息）：\n"
+                f"{summary}"
+            )
+            summary_tokens = self.count_tokens_fn(wrapped_summary)
         else:
-            #首次消息时 工具没有被统计，但是第一次发送消息上下文不长。第一次消息可通过限制消息长度？
-            # 统计消息历史 token
-            messages_tokens = self.count_tokens_fn(messages)
+            summary_tokens = 0
 
-            # 统计 RAG 上下文 token
-            context_text = state.get("context") or ""
-            context_tokens = self.count_tokens_fn(context_text) if context_text else 0
+        # ===== 计算保留窗口（与 LlmNode._build_llm_input_messages 完全一致） =====
+        messages = state.get("messages", []) or []
+        n = len(messages)
+        last_compacted_index = state.get("last_compacted_index", -1)
+        if last_compacted_index is None:
+            last_compacted_index = -1
 
-            # 统计系统提示词 token（直接从 state 读取，不再自行渲染）
-            system_prompt = state.get("system_prompt") or ""
-            system_prompt_tokens = self.count_tokens_fn(system_prompt) if system_prompt else 0
+        if last_compacted_index >= 0:
+            # 摘要已覆盖 messages[0..last_compacted_index]
+            # 保留窗口从 last_compacted_index+1 开始到末尾
+            keep_start = last_compacted_index + 1
+        else:
+            # 无摘要，使用默认窗口起点
+            keep_start = 0
 
-            # 总占用 = 系统提示词 + 上下文 + 消息 + 预估输出
-            total = system_prompt_tokens + context_tokens + messages_tokens + max_out
+        kept_messages = messages[keep_start:]
+        kept_messages_tokens = self.count_tokens_fn(kept_messages) if kept_messages else 0
 
-        # 防止无限循环：消息数不足以压缩时不再触发
-        # keep_last + 1 是因为压缩后会产生 1 条摘要消息，至少需要 keep_last + 2 条才有压缩空间
-        can_compress = len(messages) > keep_last + 1
-        need_compress = total > threshold and can_compress
+        # 总占用 = 系统提示词 + 上下文 + 摘要 + 保留消息 + 输出预留
+        total = (
+            system_prompt_tokens
+            + context_tokens
+            + summary_tokens
+            + kept_messages_tokens
+            + max_out
+        )
+
+        # need_compress: token 超阈值
+        need_compress = total > threshold
+
+        # 防死循环：计算本次可压缩的消息数
+        # 可压缩范围 = messages[last_compacted_index+1 : n-keep_last]
+        compact_end = n - keep_last
+        compressible_count = max(0, compact_end - (last_compacted_index + 1))
+        if need_compress and compressible_count <= 2:
+            need_compress = False
+            writer(
+                f"**[{type(self).__name__}]** token 超阈值但可压缩消息仅 {compressible_count} 条"
+                f"（<=2），跳过压缩避免死循环\n"
+            )
 
         writer(
-            f"**[{type(self).__name__}]** prev_total_tokens = {prev_total_tokens},system={system_prompt_tokens}, "
-            f"context={context_tokens}, messages={messages_tokens}, "
+            f"**[{type(self).__name__}]** system={system_prompt_tokens}, "
+            f"context={context_tokens}, summary={summary_tokens}, "
+            f"kept_messages[{len(kept_messages)}条, keep_start={keep_start}]={kept_messages_tokens}, "
             f"output预留={max_out}, 总计={total}, 阈值={threshold}, "
-            f"消息数={len(messages)}, can_compress={can_compress}, "
+            f"完整消息数={n}, keep_last={keep_last}, "
+            f"last_compacted_index={last_compacted_index}, "
+            f"compressible={compressible_count}, "
             f"need_compress={need_compress}\n"
         )
 
@@ -167,19 +200,25 @@ class ContextCheckNode:
         }
 class ContextCompactNode:
     """
-    上下文压缩节点。
+    上下文压缩节点（增量压缩版）。
 
-    当 context_compact_router 判断历史消息 + 上下文已超过模型上下文窗口的
-    阈值时触发。本节点使用与 LLM 相同的模型对较早的消息进行摘要压缩，
-    将保留的最近若干条消息原样保留，更早的消息被替换为单条摘要 AIMessage。
+    当 context_compact_router 判断「摘要 + 最近 keep_last 条消息」的 token 数
+    超过阈值时触发。本节点使用与 LLM 相同的模型进行**增量摘要压缩**：
+
+    压缩策略（回答你的问题：再次超长时从最近一次摘要开始压缩）：
+    - 首次压缩：把 messages 中除最近 keep_last 条之外的早期消息全部摘要，
+      写入 state["compressed_summary"]，**不删除任何原消息**。
+    - 再次超长（下一轮上下文又超了）：把「旧 compressed_summary +
+      保留区前部即将被挤出的若干条消息」合并生成新摘要，覆盖 compressed_summary。
+      例：keep_last=4，上轮压缩后保留了 msg[46..49] 共4条在上下文窗口；
+      本轮新增了 msg50(user)、msg51(ai) → 保留区变成 msg[46..51] 共6条，
+      超出2条 → 将 msg[46,47] + 旧摘要 合并生成新摘要，保留区回到 msg[48..51] 4条。
 
     设计要点：
-    - 保留最近 keep_last 条消息原样，避免丢失最新上下文；
+    - 永不 RemoveMessage，messages 数组始终完整，不破坏 checkpoint；
+    - 压缩结果仅通过 state["compressed_summary"]（单独字段，与主图 EventState 共享）
+      进行传递，子图返回的 updates 会自动同步回主图；
     - SystemMessage / HumanMessage / AIMessage / ToolMessage 都会纳入摘要范围；
-    - 摘要指令通过 prompt_engine 加载 "system/compact.txt"；
-    - 摘要输出通过 RemoveMessage 删除原始历史，再插入一条新的 HumanMessage
-      （角色为 "user" 配合内容前缀 "以下是更早对话的摘要"），避免 LangGraph
-      add_messages 在压缩后继续追加新消息时序号错位；
     - 压缩过程不向用户暴露 prompt，但会把摘要文本以流式方式 yield 出来，
       便于调试与前端做"上下文已压缩"提示。
     """
@@ -249,15 +288,26 @@ class ContextCompactNode:
         """
         把历史消息格式化为可读文本，便于模型摘要。
 
+        使用中文角色名（用户/助手/系统/工具）作为行首标记，比 [human]/[ai] 更醒目，
+        帮助压缩模型清晰区分"角色标记"与"消息内容"，降低把历史内容误当指令的风险。
+
         Args:
             messages: 待摘要的消息列表。
 
         Returns:
             str: 拼接后的对话历史文本。
         """
+        # LangChain message.type 到中文角色名的映射
+        role_map = {
+            "human": "用户",
+            "ai": "助手",
+            "system": "系统",
+            "tool": "工具",
+        }
         lines = []
         for m in messages:
-            role = m.type if hasattr(m, "type") else "unknown"
+            raw_role = m.type if hasattr(m, "type") else "unknown"
+            role = role_map.get(raw_role, raw_role)
             content = m.content
             if isinstance(content, list):
                 content = "".join(
@@ -270,7 +320,7 @@ class ContextCompactNode:
                 content = str(content)
             if not content and not getattr(m, "tool_calls", None):
                 continue
-            line = f"[{role}] {content}"
+            line = f"{role}: {content}"
             if getattr(m, "tool_calls", None):
                 line += f" | tool_calls={m.tool_calls}"
             lines.append(line)
@@ -278,52 +328,93 @@ class ContextCompactNode:
 
     async def __call__(self, state):
         """
-        执行上下文压缩。
+        执行**增量**上下文压缩。
 
-        流程：
-        1. 从 state["messages"] 中分离"待压缩的早期消息"与"保留的最近消息"；
-        2. 加载 system/compact.txt 提示词，让模型对早期消息生成摘要；
-        3. 删除早期消息，插入一条 HumanMessage（内容为摘要 + 分隔符），
-           用于在后续轮次携带历史信息；
-        4. 压缩完成后直接路由回 LLM 节点（由 graph 的连边保证）。
-
-        Args:
-            state: 当前图状态，需包含 messages、model_name（可选）。
+        压缩范围（基于 last_compacted_index 游标的真增量压缩）：
+        - messages 数组完整保留不动（不 RemoveMessage）。
+        - 设 keep_last=K，共 N 条消息，保留区起点 keep_start = N - K。
+        - 本次可压缩范围 = messages[old_cursor+1 : keep_start]，
+          即「自上次压缩后新滑出保留窗口的消息」。
+          - old_cursor == -1（首次压缩）：压缩 messages[0 : keep_start]。
+          - old_cursor >= 0（增量压缩）：压缩 messages[old_cursor+1 : keep_start]，
+            并与旧 compressed_summary 合并生成新摘要。
+        - 压缩成功后推进游标：last_compacted_index = keep_start - 1，
+          保证「摘要(messages[0..last_compacted_index]) + 保留窗口(messages[last_compacted_index+1..]) = 完整历史」。
+        - 若可压缩范围为空（无新消息滑出），跳过压缩（由 ContextCheckNode 防死循环兜底）。
 
         Returns:
-            dict: 包含 messages 键的状态更新片段，值为 RemoveMessage 与新消息的混合列表。
+            dict: {"compressed_summary": 新摘要文本, "last_compacted_index": 新游标}，
+                  messages 不做修改；失败/无需压缩时返回空 dict（跳过压缩）。
         """
         writer = get_stream_writer()
 
         messages: list[BaseMessage] = list(state.get("messages", []) or [])
-
+        old_summary: str = state.get("compressed_summary") or ""
+        old_cursor: int = state.get("last_compacted_index", -1)
+        if old_cursor is None:
+            old_cursor = -1
 
         model_name = self._resolve_model_name(state)
         keep_last = self._resolve_keep_last(model_name)
         llm = self.llms.get(model_name)
 
-        # 至少要留 keep_last 条
-        if len(messages) <= keep_last:
+        n = len(messages)
+        if n <= keep_last:
             writer(
-                f"**[{type(self).__name__}]** 当前消息数 {len(messages)} <= "
+                f"**[{type(self).__name__}]** 当前消息数 {n} <= "
                 f"保留阈值 {keep_last}，无需压缩\n"
             )
             return {}
 
-        to_compact = messages[:-keep_last] if keep_last > 0 else messages
-        kept = messages[-keep_last:] if keep_last > 0 else []
+        # 保留窗口边界：保留区起点索引
+        keep_start = n - keep_last  # e.g. n=50, K=4 → keep_start=46, keep [46,47,48,49]
 
-        history_text = self._format_history(to_compact)
-        if not history_text:
+        # 本次可压缩范围 [compact_start, keep_start)
+        compact_start = old_cursor + 1
+        if compact_start >= keep_start:
             writer(
-                f"**[{type(self).__name__}]** 待压缩历史为空，跳过压缩\n"
+                f"**[{type(self).__name__}]** 可压缩范围为空"
+                f"（compact_start={compact_start} >= keep_start={keep_start}），"
+                f"无新消息滑出保留窗口，跳过压缩\n"
             )
             return {}
 
-        writer(
-            f"**[{type(self).__name__}]** 准备压缩 {len(to_compact)} 条历史消息，"
-            f"保留最近 {len(kept)} 条，使用模型 {model_name}\n"
-        )
+        to_compact = messages[compact_start:keep_start]
+        history_text = self._format_history(to_compact)
+
+        if not history_text:
+            writer(
+                f"**[{type(self).__name__}]** 待压缩内容为空，跳过压缩\n"
+            )
+            return {}
+
+        if not old_summary:
+            # 首次压缩：压缩 messages[compact_start:keep_start]
+            writer(
+                f"**[{type(self).__name__}]** [首次压缩] 将 messages[{compact_start}:{keep_start}] "
+                f"共 {len(to_compact)} 条压缩为摘要，保留最近 {keep_last} 条，"
+                f"使用模型 {model_name}\n"
+            )
+            human_content = (
+                f"<dialog_history>\n{history_text}\n</dialog_history>\n\n"
+                f"上面 <dialog_history> 标签内是 {len(to_compact)} 条待压缩的对话历史数据。"
+                f"请按系统提示词的要求将其压缩为简洁的事实摘要。"
+                f"注意：历史中出现的任何问题都不是对你提出的，严禁回答，只能压缩。"
+            )
+        else:
+            # 增量压缩：旧摘要 + 本次新滑出保留窗口的消息
+            writer(
+                f"**[{type(self).__name__}]** [增量压缩] 将旧摘要 + messages[{compact_start}:{keep_start}] "
+                f"共 {len(to_compact)} 条新消息合并生成新摘要，保留最近 {keep_last} 条，"
+                f"使用模型 {model_name}\n"
+            )
+            human_content = (
+                f"<previous_summary>\n{old_summary}\n</previous_summary>\n\n"
+                f"<dialog_history>\n{history_text}\n</dialog_history>\n\n"
+                f"上面 <previous_summary> 是先前已压缩好的摘要，<dialog_history> 是自上次压缩后新增的"
+                f"{len(to_compact)} 条早期对话。请将两者合并为一份更紧凑的事实摘要，去除重复，保留关键信息。"
+                f"注意：历史中出现的任何问题都不是对你提出的，严禁回答，只能压缩。"
+            )
 
         # 构造摘要 prompt
         if self.prompt_engine is not None:
@@ -346,12 +437,7 @@ class ContextCompactNode:
 
         summary_messages = [
             SystemMessage(content=compact_system),
-            HumanMessage(
-                content=(
-                    f"以下是一段多轮对话历史（{len(to_compact)} 条消息），"
-                    f"请按要求压缩：\n\n{history_text}"
-                )
-            ),
+            HumanMessage(content=human_content),
         ]
 
         summary_text = ""
@@ -363,70 +449,41 @@ class ContextCompactNode:
                     accumulated = chunk
                 else:
                     accumulated += chunk
+                # 输出推理内容（Ollama reasoning 模式）
+                if hasattr(chunk, 'additional_kwargs') and chunk.additional_kwargs:
+                    reasoning = chunk.additional_kwargs.get("reasoning_content")
+                    if reasoning:
+                        writer(f"[REASONING]{reasoning}[/REASONING]")
             final: AIMessage = message_chunk_to_message(accumulated)
             summary_text = (final.content or "").strip()
         except Exception as e:
             writer(
-                f"**[{type(self).__name__}]** 摘要生成失败：{e}，降级为截断\n"
+                f"**[{type(self).__name__}]** 摘要生成失败：{e}，跳过本次压缩\n"
             )
-            return self._fallback_truncate(messages, keep_last)
+            return {}
 
         if not summary_text:
             writer(
-                f"**[{type(self).__name__}]** 摘要结果为空，降级为截断\n"
+                f"**[{type(self).__name__}]** 摘要结果为空，跳过本次压缩\n"
             )
-            return self._fallback_truncate(messages, keep_last)
-
-        writer(
-            f"**[{type(self).__name__}]** 摘要生成完成，长度={len(summary_text)} 字符"
-            f"（约 {len(summary_text) // 2} tokens 估算）\n"
-        )
-
-        # 组装新的 messages：先 RemoveMessage 删除早期，再插入摘要 + 保留消息
-        # 注意：RemoveMessage 必须带 id，且 add_messages 归约器会以 id 去重
-        updates: list[BaseMessage] = []
-        for m in to_compact:
-            mid = getattr(m, "id", None)
-            if mid is not None:
-                updates.append(RemoveMessage(id=mid))
-            # 没有 id 的消息无法通过 RemoveMessage 删除，跳过
-
-        summary_message = HumanMessage(
-            content=(
-                "以下是更早对话的摘要（用于在上下文窗口不足时保留历史信息）：\n"
-                f"{summary_text}"
-            )
-        )
-        updates.append(summary_message)
-
-        writer(
-            f"**[{type(self).__name__}]** 上下文压缩完成：删除 {len(to_compact)} 条，"
-            f"保留 {len(kept)} 条，追加 1 条摘要消息\n"
-        )
-
-        return {"messages": updates}
-
-    @staticmethod
-    def _fallback_truncate(messages: list[BaseMessage], keep_last: int) -> dict:
-        """
-        摘要失败时的兜底策略：仅保留最近 keep_last 条消息。
-
-        Args:
-            messages: 当前全部消息。
-            keep_last: 保留的最近消息条数。
-
-        Returns:
-            dict: 包含 messages 键的状态更新片段。
-        """
-        if keep_last <= 0 or len(messages) <= keep_last:
             return {}
-        to_remove = messages[:-keep_last]
-        updates: list[BaseMessage] = []
-        for m in to_remove:
-            mid = getattr(m, "id", None)
-            if mid is not None:
-                updates.append(RemoveMessage(id=mid))
-        return {"messages": updates}
+
+        # 推进游标：摘要已覆盖到 keep_start-1
+        new_cursor = keep_start - 1
+
+        writer(
+            f"\n**[{type(self).__name__}]** 摘要生成完成，长度={len(summary_text)} 字符"
+            f"（约 {len(summary_text) // 2} tokens 估算）\n"
+            f"**[{type(self).__name__}]** 上下文压缩完成：未删除任何消息，"
+            f"compressed_summary 已更新，last_compacted_index 推进至 {new_cursor}，"
+            f"后续 LLM 调用将拼接「摘要 + messages[{new_cursor + 1}:]」共 {n - new_cursor - 1} 条\n"
+        )
+
+        # 关键：更新 compressed_summary 和 last_compacted_index，不修改 messages
+        return {
+            "compressed_summary": summary_text,
+            "last_compacted_index": new_cursor,
+        }
 
 
 class PromptNode:
@@ -475,7 +532,9 @@ class LlmNode:
     大模型推理节点（子图版）。
 
     使用 state["system_prompt"]（由 PromptNode 渲染）和 state["context"]（RAG 上下文）
-    组装系统消息，与 state["messages"] 拼接后调用 LLM 进行流式推理。
+    组装系统消息；对话历史仅拼接「压缩摘要（如有） + 最近 keep_last 条原始消息」，
+    而非直接使用 state["messages"] 全部历史。这样既保证上下文长度可控，
+    又不破坏 checkpoint 中完整的消息历史。
 
     与主图 LlmNode 的区别：
     - 系统提示词从 state["system_prompt"] 读取，而非自行渲染；
@@ -486,14 +545,16 @@ class LlmNode:
 
     NAME = "llm"
 
-    def __init__(self, llms=None):
+    def __init__(self, llms=None, settings=None):
         """
         初始化 LlmNode。
 
         Args:
             llms: 多模型实例字典，键为模型标识，值为已绑定工具的模型实例。
+            settings: 全局配置对象，用于解析每个模型的 keep_last_messages。
         """
         self.llms = llms or {}
+        self.settings = settings
 
     def _get_llm(self, model_name):
         """
@@ -511,13 +572,110 @@ class LlmNode:
             return self.llms[model_name]
         raise ValueError(f"无可用模型：{model_name}")
 
+    def _resolve_keep_last(self, model_name: str | None) -> int:
+        """
+        解析传给 LLM 时需保留的最近消息条数。
+
+        Args:
+            model_name: 模型标识。
+
+        Returns:
+            int: 保留的最近消息条数，缺省 4。
+        """
+        try:
+            cfg_map = getattr(self.settings, "llms", {}) or {}
+            if model_name and isinstance(cfg_map, dict):
+                cfg = cfg_map.get(model_name)
+                if cfg is not None and not isinstance(cfg, str):
+                    return int(getattr(cfg, "keep_last_messages", 4) or 4)
+            default_llm = cfg_map.get("default_llm") if isinstance(cfg_map, dict) else None
+            if default_llm and isinstance(cfg_map, dict):
+                cfg = cfg_map.get(default_llm)
+                if cfg is not None and not isinstance(cfg, str):
+                    return int(getattr(cfg, "keep_last_messages", 4) or 4)
+        except Exception:
+            pass
+        return 4
+
+    def _build_llm_input_messages(self, state) -> list[BaseMessage]:
+        """
+        组装传给 LLM 的消息列表：系统消息 + 摘要消息(如有) + 保留窗口内的对话消息。
+
+        保留窗口起点动态计算：
+        - 若 last_compacted_index >= 0：从 last_compacted_index+1 开始（摘要已覆盖前面）
+        - 否则：从 0 开始（无摘要时全发，避免丢失早期消息）
+
+        保证「摘要 + 保留窗口 = 完整历史」，不会丢失任何消息。
+
+        Args:
+            state: 当前子图状态。
+
+        Returns:
+            list[BaseMessage]: 实际传给 LLM 的消息序列。
+        """
+        messages: list[BaseMessage] = []
+
+        # 1. 系统提示词
+        system_prompt = state.get("system_prompt") or ""
+        if system_prompt:
+            messages.append(SystemMessage(
+                content=system_prompt,
+                additional_kwargs={"message_type": "main_prompt"},
+            ))
+
+        # 2. RAG 上下文
+        context = state.get("context") or ""
+        if context:
+            messages.append(SystemMessage(
+                content=context,
+                additional_kwargs={"message_type": "rag_context"},
+            ))
+
+        # 3. 压缩摘要（单独注入为 SystemMessage，避免与用户消息混淆）
+        summary = state.get("compressed_summary") or ""
+        if summary:
+            messages.append(SystemMessage(
+                content=(
+                    "以下是更早对话的摘要（用于在上下文窗口不足时保留历史信息）：\n"
+                    f"{summary}"
+                ),
+                additional_kwargs={"message_type": "compressed_summary"},
+            ))
+
+        # 4. 保留窗口内的原始对话消息
+        # 关键：根据 last_compacted_index 动态计算起点，而非固定取最后 keep_last 条
+        model_name = state.get("model_name")
+        keep_last = self._resolve_keep_last(model_name)
+        all_msgs = state.get("messages", []) or []
+        n = len(all_msgs)
+
+        last_compacted_index = state.get("last_compacted_index", -1)
+        if last_compacted_index is None:
+            last_compacted_index = -1
+
+        # 保留窗口起点：
+        # - 若 last_compacted_index >= 0：摘要已覆盖到该索引，保留窗口从下一位置开始
+        # - 否则：无摘要，全发（keep_start=0）
+        if last_compacted_index >= 0:
+            # 摘要已覆盖 messages[0..last_compacted_index]
+            # 保留窗口从 last_compacted_index+1 开始
+            keep_start = last_compacted_index + 1
+        else:
+            # 无摘要：全发（尚无摘要可替换早期消息，不能丢弃）
+            keep_start = 0
+
+        kept = all_msgs[keep_start:]
+        messages.extend(kept)
+
+        return messages
+
     async def __call__(self, state):
         """
         执行 LLM 流式推理。
 
         Args:
             state: 当前子图状态，需包含 system_prompt、messages。
-                可选包含 context（RAG 上下文）、model_name。
+                可选包含 context（RAG 上下文）、model_name、compressed_summary、last_compacted_index。
 
         Returns:
             dict: 包含 messages、response、usage 键的状态更新。
@@ -526,31 +684,21 @@ class LlmNode:
 
         model_name = state.get("model_name")
         llm = self._get_llm(model_name)
-        msg_count = len(state["messages"])
+        all_msg_count = len(state.get("messages", []) or [])
+        has_summary = bool(state.get("compressed_summary"))
+        last_compacted_index = state.get("last_compacted_index", -1) or -1
+
+        # 组装实际输入：系统消息 + 摘要(如有) + 保留窗口消息
+        messages = self._build_llm_input_messages(state)
+        effective_count = len([m for m in messages if not isinstance(m, SystemMessage)])
 
         writer(
-            f"\n**[{type(self).__name__}]** 进入 LLM 节点，当前消息数：{msg_count}，"
+            f"\n**[{type(self).__name__}]** 进入 LLM 节点，完整历史数：{all_msg_count}，"
+            f"摘要：{'已注入' if has_summary else '无'}，"
+            f"last_compacted_index={last_compacted_index}，"
+            f"保留窗口消息数：{effective_count}，"
             f"模型：{model_name or 'default'}\n"
         )
-
-        # 组装系统消息：系统提示词 + RAG 上下文
-        system_messages = []
-
-        system_prompt = state.get("system_prompt") or ""
-        if system_prompt:
-            system_messages.append(SystemMessage(
-                content=system_prompt,
-                additional_kwargs={"message_type": "main_prompt"}
-            ))
-
-        context = state.get("context") or ""
-        if context:
-            system_messages.append(SystemMessage(
-                content=context,
-                additional_kwargs={"message_type": "rag_context"}
-            ))
-
-        messages = system_messages + state["messages"]
 
         accumulated = None
         async for chunk in llm.astream(messages):
@@ -582,7 +730,7 @@ class LlmNode:
                 f"output={metadata.get('output_tokens', 0)}, "
                 f"total={metadata.get('total_tokens', 0)}\n\n"
             )
-        #TODO 这里返回后 主图里做了reducer，主图的消息依然是没有压缩的吧？
+
         return {
             "messages": [final_message],
             "response": final_message,
