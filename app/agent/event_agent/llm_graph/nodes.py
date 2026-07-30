@@ -458,9 +458,9 @@ class ContextCompactNode:
             summary_text = (final.content or "").strip()
         except Exception as e:
             writer(
-                f"**[{type(self).__name__}]** 摘要生成失败：{e}，跳过本次压缩\n"
+                f"**[{type(self).__name__}]** 摘要生成失败：{e}，中止执行\n"
             )
-            return {}
+            raise
 
         if not summary_text:
             writer(
