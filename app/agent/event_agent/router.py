@@ -19,21 +19,16 @@ RAG 工具模式说明：
 
 from typing import Iterable
 
-from langchain_core.messages import (
-    BaseMessage,
-    HumanMessage,
-    ToolMessage,
-)
+from langchain_core.messages import BaseMessage
 from langgraph.config import get_stream_writer
 from langgraph.constants import END
 from tiktoken import get_encoding
 
-from .nodes import ApproveToolNode, NudgeNode, ToolExecutorNode
+from .nodes import ApproveToolNode, ToolExecutorNode
 
 # 主图中 LLM 子图的节点名称
 LLM_SUBGRAPH_NAME = "llm_subgraph"
 
-MAX_RETRY_COUNT = 3
 _ENCODER = get_encoding("cl100k_base")
 
 
@@ -92,15 +87,13 @@ def create_tool_approval_router(prompt_engine=None):
     创建工具审批路由函数。
 
     纯路由函数：只读取 state 并返回路由字符串，不修改 state。
-    所有 state 修改（追加纠正提示等）由对应节点（NudgeNode）完成。
 
     路由规则：
     - 有 tool_calls → ApproveToolNode 等待用户审批
-    - 无 tool_calls 且最近工具结果为错误且纠正次数未达上限 → NudgeNode 追加重试提示
-    - 其他 → END
+    - 无 tool_calls → END（直接结束本轮流程）
 
     Args:
-        prompt_engine: 提示词模板引擎实例（保留参数以兼容签名，实际由 NudgeNode 使用）。
+        prompt_engine: 提示词模板引擎实例（保留参数以兼容签名）。
 
     Returns:
         function: 工具审批路由函数。
@@ -113,7 +106,7 @@ def create_tool_approval_router(prompt_engine=None):
             state: 当前图状态，包含 messages 列表。
 
         Returns:
-            str: ApproveToolNode.NAME、NudgeNode.NAME 或 END。
+            str: ApproveToolNode.NAME 或 END。
         """
         writer = get_stream_writer()
         messages = state["messages"]
@@ -126,34 +119,7 @@ def create_tool_approval_router(prompt_engine=None):
             )
             return ApproveToolNode.NAME
 
-        last_tool_idx = None
-        for i in range(len(messages) - 1, -1, -1):
-            if isinstance(messages[i], ToolMessage):
-                last_tool_idx = i
-                break
-
-        if last_tool_idx is not None:
-            last_tool_msg = messages[last_tool_idx]
-            is_error = last_tool_msg.additional_kwargs.get("is_error") is True
-            nudge_count = sum(
-                1
-                for m in messages
-                if isinstance(m, HumanMessage)
-                and m.additional_kwargs.get("nudge") is True
-            )
-            if is_error and nudge_count < MAX_RETRY_COUNT:
-                writer(
-                    f"**[tool_approval_router]** 检测到工具失败后放弃，"
-                    f"纠正提示 {nudge_count + 1}/{MAX_RETRY_COUNT} → 路由到 nudge\n"
-                )
-                return NudgeNode.NAME
-            elif is_error:
-                writer(
-                    f"**[tool_approval_router]** 工具失败但纠正次数已达上限 "
-                    f"{MAX_RETRY_COUNT} → 结束流程\n"
-                )
-
-        writer("**[tool_approval_router]** 无 tool_calls 且无需重试 → 结束流程\n")
+        writer("**[tool_approval_router]** 无 tool_calls → 结束流程\n")
         return END
 
     return tool_approval_router

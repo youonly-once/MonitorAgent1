@@ -106,8 +106,7 @@ class ToolExecutorNode(ToolNode):
                 args=args,
             )
         except Exception as e:
-            # 工具执行异常：打 is_error 标记，供 router 做失败重试判断
-            # （取代 router 中脆弱的字符串匹配）
+            # 工具执行异常：打 is_error 标记，便于下游或调试识别失败结果
             return ToolMessage(
                 content=f"执行失败：{e}",
                 tool_call_id=tool_call["id"],
@@ -400,64 +399,5 @@ class RetrieverNode:
                     )
             result = {"context": ""}
             return result
-
-
-class NudgeNode:
-    """
-    工具失败重试提示节点。
-
-    当 LLM 在工具执行失败后返回不含 tool_calls 的 AIMessage（即放弃了重试）时，
-    路由到本节点。本节点追加一条带 nudge 标记的 HumanMessage 推动模型重新尝试，
-    然后通过固定边回到 llm_subgraph。
-
-    注意：此逻辑原先在 tool_approval_router 路由函数中通过 state["messages"].append()
-    实现，但该路由函数从子图输出后直接路由回子图，子图会从 checkpoint 重新读取 state，
-    导致路由函数的 in-place 修改丢失、messages 末尾出现连续 AIMessage 而触发 400 错误。
-    移到独立节点后，返回值会经过 add_messages 归约器正确写回 checkpoint。
-    """
-
-    NAME = "nudge"
-
-    def __init__(self, prompt_engine=None):
-        """
-        初始化 NudgeNode。
-
-        Args:
-            prompt_engine: 提示词模板引擎实例，用于渲染 tool/retry.txt 模板。
-        """
-        self.prompt_engine = prompt_engine
-
-    async def __call__(self, state):
-        """
-        追加工具失败重试提示 HumanMessage。
-
-        Args:
-            state: 当前图状态。
-
-        Returns:
-            dict: {"messages": [HumanMessage]}，HumanMessage 带 nudge 标记。
-        """
-        writer = get_stream_writer()
-        if self.prompt_engine:
-            try:
-                content = self.prompt_engine.render("tool/retry.txt", {})
-            except Exception as e:
-                writer(f"**[{type(self).__name__}]** 模板渲染失败，使用默认提示词：{e}\n")
-                content = (
-                    "你刚才的工具调用失败了，但当前回复没有包含新的工具调用。"
-                    "请要么用修正后的参数重新调用工具，要么向用户明确说明无法完成的原因，"
-                    '不要只说"换一种方式"却不实际行动。'
-                )
-        else:
-            content = (
-                "你刚才的工具调用失败了，但当前回复没有包含新的工具调用。"
-                "请要么用修正后的参数重新调用工具，要么向用户明确说明无法完成的原因，"
-                '不要只说"换一种方式"却不实际行动。'
-            )
-        writer("**[{type(self).__name__}]** 已发纠正提示 → 路由回 llm_subgraph\n")
-        return {"messages": [HumanMessage(
-            content=content,
-            additional_kwargs={"nudge": True},
-        )]}
 
 
