@@ -15,7 +15,7 @@ from typing import (
 
 )
 
-from langchain_core.messages import ToolMessage, AIMessage
+from langchain_core.messages import ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.config import get_stream_writer
 from langgraph.prebuilt import ToolNode
@@ -76,15 +76,22 @@ class ToolExecutorNode(ToolNode):
         try:
             # 异步调用具体的工具
             observation = await tool.ainvoke(args)
+            return ToolMessage(
+                content=str(observation),
+                tool_call_id=tool_call["id"],
+                name=name,
+                args=args,
+            )
         except Exception as e:
-            observation = f"Error: {e}"
-
-        return ToolMessage(
-            content=str(observation),
-            tool_call_id=tool_call["id"],
-            name = name,
-            args = args
-        )
+            # 工具执行异常：打 is_error 标记，供 router 做失败重试判断
+            # （取代 router 中脆弱的字符串匹配）
+            return ToolMessage(
+                content=f"执行失败：{e}",
+                tool_call_id=tool_call["id"],
+                name=name,
+                args=args,
+                additional_kwargs={"is_error": True},
+            )
 
     async def ainvoke(
             self, state: Any, config: RunnableConfig | None = None, **kwargs: Any
@@ -103,8 +110,19 @@ class ToolExecutorNode(ToolNode):
         except Exception as e:
             err = f"工具执行失败：{e}"
             writer(f"**[{type(self).__name__}]** {err}\n")
-            # 把错误信息作为 ToolMessage 返回，LLM 可据此生成补救回复
-            return {"messages": [ToolMessage(content=err,)]}
+            # 保留已完成的工具结果，为未完成的工具调用补充带 tool_call_id 的错误 ToolMessage
+            # 缺少 tool_call_id 的 ToolMessage 会被 API 丢弃，导致前一条 AIMessage 暴露在末尾
+            completed_ids = {r.tool_call_id for r in results if hasattr(r, "tool_call_id")}
+            for tc in tool_calls:
+                tc_id = tc.get("id")
+                if tc_id and tc_id not in completed_ids:
+                    results.append(ToolMessage(
+                        content=err,
+                        tool_call_id=tc_id,
+                        name=tc.get("name", "unknown"),
+                        additional_kwargs={"is_error": True},
+                    ))
+            return {"messages": results}
 
     async def __call__(self, state):
         return
