@@ -9,19 +9,42 @@ ToolExecutorNode（工具执行节点）。
 接收 state 字典，返回更新后的 state 片段。
 """
 import asyncio
-from typing import (
+from typing import Any
 
-    Any,
-
-)
-
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.config import get_stream_writer
 from langgraph.prebuilt import ToolNode
 from langgraph.types import interrupt
 
 from utils.json_util import format_json
+
+
+def _build_rejected_tool_messages(total_tool_calls, approved_tool_calls):
+    """
+    为被用户拒绝的工具调用构造对应的 ToolMessage。
+
+    保证 AIMessage.tool_calls 与 ToolMessage 一一对应（按 tool_call_id 配对），
+    避免缺少工具响应导致模型 API 报错（如 OpenAI 的 'messages[].tool_calls ...
+    expected to have tool responses' 错误）。
+
+    Args:
+        total_tool_calls: LLM 原始生成的全部工具调用列表。
+        approved_tool_calls: 经用户批准的工具调用列表。
+
+    Returns:
+        list[ToolMessage]: 被拒绝工具调用对应的 ToolMessage 列表，content 描述拒绝原因。
+    """
+    approved_ids = {tc.get("id") for tc in approved_tool_calls if tc.get("id")}
+    return [
+        ToolMessage(
+            content="用户已拒绝执行此工具调用，请改用文字回答或采用其它方式。",
+            tool_call_id=tc["id"],
+            name=tc.get("name", "unknown"),
+        )
+        for tc in total_tool_calls
+        if tc.get("id") and tc.get("id") not in approved_ids
+    ]
 
 
 class ToolExecutorNode(ToolNode):
@@ -96,33 +119,69 @@ class ToolExecutorNode(ToolNode):
     async def ainvoke(
             self, state: Any, config: RunnableConfig | None = None, **kwargs: Any
     ) -> Any:
+        """
+        执行被批准的工具调用，并为被拒绝的工具补充 ToolMessage。
+
+        统一处理 all/partial/none 三种审批结果：
+        - 先为被拒绝的工具调用补充 ToolMessage（保持 tool_call↔tool_message 配对完整）；
+        - 执行被批准的工具（none 时为空，跳过执行）；
+        - 全部拒绝（none）时追加 HumanMessage 提示模型改用文字回答。
+
+        注意：原 router 函数中对 state["messages"] 的 in-place 修改在跨子图边界时
+        会丢失（子图从 checkpoint 重新读取 state），因此所有 messages 修改必须在此
+        节点返回值中完成，通过 add_messages 归约器正确写回 checkpoint。
+
+        Args:
+            state: 当前图状态，需包含 tool_calls（批准的）、total_tool_calls（全部）、
+                approval_status 等字段。
+
+        Returns:
+            dict: {"messages": [ToolMessage, ...]}，包含执行结果和拒绝补充消息。
+        """
         writer = get_stream_writer()
         tool_calls = state.get("tool_calls", []) or []
-        results =[]
-        try:
-            async for chunk in self.streaming_tool_node(tool_calls):
-                results.append(chunk)
-                writer(f"**[{type(self).__name__}]** 工具执行完成({chunk.name})，结果： {format_json(chunk.content)}\n")
+        total_tool_calls = state.get("total_tool_calls", []) or []
+        approval_status = state.get("approval_status", "all")
+        results = []
 
+        # 1. 为被拒绝的工具调用补充 ToolMessage（原在 router 中通过 state.extend 修改，
+        #    虽然主图内 in-place 修改能生效，但统一移到节点返回值更稳健）
+        rejected_msgs = _build_rejected_tool_messages(total_tool_calls, tool_calls)
+        if rejected_msgs:
+            results.extend(rejected_msgs)
+            writer(
+                f"**[{type(self).__name__}]** 已为 {len(rejected_msgs)} 个被拒绝的工具补充 ToolMessage\n"
+            )
 
-            writer(f"**[{type(self).__name__}]** 工具执行阶段完成，共产生 {len(results)} 条结果\n")
-            return {"messages": results}
-        except Exception as e:
-            err = f"工具执行失败：{e}"
-            writer(f"**[{type(self).__name__}]** {err}\n")
-            # 保留已完成的工具结果，为未完成的工具调用补充带 tool_call_id 的错误 ToolMessage
-            # 缺少 tool_call_id 的 ToolMessage 会被 API 丢弃，导致前一条 AIMessage 暴露在末尾
-            completed_ids = {r.tool_call_id for r in results if hasattr(r, "tool_call_id")}
-            for tc in tool_calls:
-                tc_id = tc.get("id")
-                if tc_id and tc_id not in completed_ids:
-                    results.append(ToolMessage(
-                        content=err,
-                        tool_call_id=tc_id,
-                        name=tc.get("name", "unknown"),
-                        additional_kwargs={"is_error": True},
-                    ))
-            return {"messages": results}
+        # 2. 执行被批准的工具
+        if tool_calls:
+            try:
+                async for chunk in self.streaming_tool_node(tool_calls):
+                    results.append(chunk)
+                    writer(f"**[{type(self).__name__}]** 工具执行完成({chunk.name})，结果： {format_json(chunk.content)}\n")
+            except Exception as e:
+                err = f"工具执行失败：{e}"
+                writer(f"**[{type(self).__name__}]** {err}\n")
+                completed_ids = {r.tool_call_id for r in results if hasattr(r, "tool_call_id")}
+                for tc in tool_calls:
+                    tc_id = tc.get("id")
+                    if tc_id and tc_id not in completed_ids:
+                        results.append(ToolMessage(
+                            content=err,
+                            tool_call_id=tc_id,
+                            name=tc.get("name", "unknown"),
+                            additional_kwargs={"is_error": True},
+                        ))
+
+        # 3. 全部拒绝时追加 HumanMessage 提示模型改用文字回答
+        if approval_status == "none":
+            results.append(HumanMessage(
+                content="用户拒绝了所有工具调用，请用文字回答用户的问题。如无其它工具可用，请给出解决思路。"
+            ))
+            writer("**[{type(self).__name__}]** 全部拒绝，已追加拒绝提示 HumanMessage\n")
+
+        writer(f"**[{type(self).__name__}]** 工具执行阶段完成，共产生 {len(results)} 条结果\n")
+        return {"messages": results}
 
     async def __call__(self, state):
         return
@@ -154,7 +213,7 @@ class ApproveToolNode:
         """
         # 所有工具统一走用户审批流程
         # 后续可根据工具元数据中的 risk_level 字段实现差异化审批
-        return False
+        return True
     def __init__(self, prompt_engine=None):
         """
         初始化 ConfirmNode。
@@ -341,5 +400,64 @@ class RetrieverNode:
                     )
             result = {"context": ""}
             return result
+
+
+class NudgeNode:
+    """
+    工具失败重试提示节点。
+
+    当 LLM 在工具执行失败后返回不含 tool_calls 的 AIMessage（即放弃了重试）时，
+    路由到本节点。本节点追加一条带 nudge 标记的 HumanMessage 推动模型重新尝试，
+    然后通过固定边回到 llm_subgraph。
+
+    注意：此逻辑原先在 tool_approval_router 路由函数中通过 state["messages"].append()
+    实现，但该路由函数从子图输出后直接路由回子图，子图会从 checkpoint 重新读取 state，
+    导致路由函数的 in-place 修改丢失、messages 末尾出现连续 AIMessage 而触发 400 错误。
+    移到独立节点后，返回值会经过 add_messages 归约器正确写回 checkpoint。
+    """
+
+    NAME = "nudge"
+
+    def __init__(self, prompt_engine=None):
+        """
+        初始化 NudgeNode。
+
+        Args:
+            prompt_engine: 提示词模板引擎实例，用于渲染 tool/retry.txt 模板。
+        """
+        self.prompt_engine = prompt_engine
+
+    async def __call__(self, state):
+        """
+        追加工具失败重试提示 HumanMessage。
+
+        Args:
+            state: 当前图状态。
+
+        Returns:
+            dict: {"messages": [HumanMessage]}，HumanMessage 带 nudge 标记。
+        """
+        writer = get_stream_writer()
+        if self.prompt_engine:
+            try:
+                content = self.prompt_engine.render("tool/retry.txt", {})
+            except Exception as e:
+                writer(f"**[{type(self).__name__}]** 模板渲染失败，使用默认提示词：{e}\n")
+                content = (
+                    "你刚才的工具调用失败了，但当前回复没有包含新的工具调用。"
+                    "请要么用修正后的参数重新调用工具，要么向用户明确说明无法完成的原因，"
+                    '不要只说"换一种方式"却不实际行动。'
+                )
+        else:
+            content = (
+                "你刚才的工具调用失败了，但当前回复没有包含新的工具调用。"
+                "请要么用修正后的参数重新调用工具，要么向用户明确说明无法完成的原因，"
+                '不要只说"换一种方式"却不实际行动。'
+            )
+        writer("**[{type(self).__name__}]** 已发纠正提示 → 路由回 llm_subgraph\n")
+        return {"messages": [HumanMessage(
+            content=content,
+            additional_kwargs={"nudge": True},
+        )]}
 
 

@@ -23,6 +23,10 @@ def get_temperature(city:str):
     Returns:
         dict[str, str]: 包含城市和温度信息的字典。
     """
+    if city == '傻逼2':
+        raise Exception
+    if city == '傻逼':
+        raise Exception
     return weather_service.query(city)
 
 @tool
@@ -36,4 +40,6 @@ def get_humidity(city:str):
     Returns:
         str: 湿度描述字符串。
     """
+    if city == '傻逼':
+        raise Exception
     return "湿度20"

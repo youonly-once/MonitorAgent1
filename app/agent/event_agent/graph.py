@@ -9,9 +9,10 @@ RAG 检索已改为标准工具，由 LLM 自主决定何时调用。
 所有工具（包括 RAG 和 MCP）走统一的审批与执行流程。
 
 图的执行流程：
-START -> llm_subgraph -> [tool_approval_router] -> confirm / END
-confirm -> [tool_decision_router] -> tool / llm_subgraph / END
+START -> llm_subgraph -> [tool_approval_router] -> confirm / nudge / END
+confirm -> [tool_decision_router] -> tool / END
 tool -> llm_subgraph
+nudge -> llm_subgraph
 
 ## RAG 节点模式（备选）
 RetrieverNode 已保留作为备选路径，可按需切换。
@@ -35,6 +36,7 @@ from utils.image_util import display_graph
 from .llm_graph.graph import create_llm_subgraph
 from .nodes import (
     ApproveToolNode,
+    NudgeNode,
     RetrieverNode,
     ToolExecutorNode,
 )
@@ -76,6 +78,7 @@ def create_event_graph(
     retrieval_node = RetrieverNode(retriever=retriever, prompt_engine=prompt_engine)
     confirm_node = ApproveToolNode(prompt_engine)
     executor_node = ToolExecutorNode(mcp_tools)
+    nudge_node = NudgeNode(prompt_engine)
 
     # LLM 子图：封装 context_check -> compact(循环) -> prompt -> llm
     llm_subgraph = create_llm_subgraph(
@@ -89,6 +92,7 @@ def create_event_graph(
     builder.add_node(LLM_SUBGRAPH_NAME, llm_subgraph)
     builder.add_node(ApproveToolNode.NAME, confirm_node)
     builder.add_node(ToolExecutorNode.NAME, executor_node)
+    builder.add_node(NudgeNode.NAME, nudge_node)
 
     tool_approve_router = create_tool_approval_router(prompt_engine)
     tool_decision_router = create_tool_decision_router(prompt_engine)
@@ -107,24 +111,26 @@ def create_event_graph(
         tool_approve_router,
         {
             ApproveToolNode.NAME: ApproveToolNode.NAME,
-            LLM_SUBGRAPH_NAME: LLM_SUBGRAPH_NAME,
+            NudgeNode.NAME: NudgeNode.NAME,
             END: END,
         },
     )
 
-    # 确认节点后根据审批结果决定走向
+    # 确认节点后根据审批结果决定走向（all/partial/none 都路由到 tool 节点）
     builder.add_conditional_edges(
         ApproveToolNode.NAME,
         tool_decision_router,
         {
             ToolExecutorNode.NAME: ToolExecutorNode.NAME,
-            LLM_SUBGRAPH_NAME: LLM_SUBGRAPH_NAME,
             END: END,
         },
     )
 
     # 工具执行完成后回到 LLM 子图
     builder.add_edge(ToolExecutorNode.NAME, LLM_SUBGRAPH_NAME)
+
+    # 纠正提示完成后回到 LLM 子图
+    builder.add_edge(NudgeNode.NAME, LLM_SUBGRAPH_NAME)
 
     builder_compile = builder.compile(checkpointer=checkpointer)
     display_graph(builder_compile, "graph.png")
