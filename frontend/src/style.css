@@ -60,6 +60,33 @@ body {
   color: #1f2937;
 }
 
+/*
+ * Markdown 代码块全局约束
+ *
+ * 必须放在全局样式（非 scoped）中：v-html 插入的 <pre> 没有 scoped 属性，
+ * scoped :deep() 的优先级在某些场景下可能被 Tailwind preflight 或其它规则覆盖。
+ *
+ * 核心要点：
+ * - pre 用 display:grid + width:100% 强制宽度=包含块，配合 overflow-x:auto
+ *   让超长代码行在 pre 内部横向滚动，不会撑破 flex 链路。
+ * - grid 容器对子元素固有宽度的处理与 block/flex 不同，子元素 (code) 的
+ *   固有宽度不会反向撑大 grid 容器，从而保证 pre 宽度始终跟随页面变化。
+ * - box-sizing:border-box 确保 padding/border 计入 width。
+ */
+.markdown-body pre {
+  display: grid;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-x: auto;
+}
+
+.markdown-body pre code {
+  display: block;
+  white-space: pre;
+  min-width: 0;
+}
+
 /* 终端光标方块 */
 .terminal-cursor::after {
   content: '▋';

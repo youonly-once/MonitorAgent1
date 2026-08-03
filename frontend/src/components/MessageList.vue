@@ -66,8 +66,8 @@ watch(
 </script>
 
 <template>
-  <div ref="scrollRef" class="scanlines flex-1 overflow-y-auto px-4 py-5">
-    <div class="mx-auto flex max-w-[760px] flex-col gap-4">
+  <div ref="scrollRef" class="scanlines flex-1 min-w-0 overflow-y-auto px-4 py-5">
+    <div class="mx-auto flex max-w-[760px] min-w-0 flex-col gap-4">
       <!-- 加载历史中 -->
       <div
         v-if="loadingHistory"
