@@ -54,7 +54,7 @@ const hasReasoning = computed(() => Boolean(props.message.reasoning))
 </script>
 
 <template>
-  <div class="flex w-full animate-card-in" :class="wrapperClass">
+  <div class="flex w-full min-w-0 animate-card-in" :class="wrapperClass">
     <!-- 居中胶囊：系统消息 -->
     <div
       v-if="isSystem"
@@ -67,7 +67,7 @@ const hasReasoning = computed(() => Boolean(props.message.reasoning))
     <!-- 用户 / AI 气泡 -->
     <div
       v-else
-      class="flex w-[92%] flex-col gap-1"
+      class="flex w-[92%] min-w-0 max-w-[92%] flex-col gap-1"
       :class="isUser ? 'items-end' : 'items-start'"
     >
       <span class="font-mono text-[10px] tracking-[0.18em] text-console-muted"
@@ -105,14 +105,14 @@ const hasReasoning = computed(() => Boolean(props.message.reasoning))
       
       <!-- 消息内容气泡 -->
       <div
-        class="max-w-full break-words px-3.5 py-2 text-sm leading-snug"
+        class="max-w-full min-w-0 break-words px-3.5 py-2 text-sm leading-snug"
         :class="[
           bubbleClass,
           isAi ? 'markdown-body' : 'whitespace-pre-wrap rounded border',
         ]"
       >
         <template v-if="isAi && message.content">
-          <div v-html="renderedHtml" />
+          <div class="markdown-body w-full min-w-0" v-html="renderedHtml" />
         </template>
         <template v-else>
           <span>{{ message.content }}</span>
@@ -205,7 +205,6 @@ const hasReasoning = computed(() => Boolean(props.message.reasoning))
   background: #f8fafc;
   border: 1px solid #e5e7eb;
   border-radius: 6px;
-  overflow-x: auto;
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.85rem;
   line-height: 1.55;

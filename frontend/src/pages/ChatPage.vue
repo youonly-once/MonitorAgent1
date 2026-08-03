@@ -295,7 +295,7 @@ async function handleResume(approvedIndices: number[]) {
 </script>
 
 <template>
-  <div class="flex h-full flex-col min-h-0 bg-console-bg">
+  <div class="flex h-full min-w-0 flex-col min-h-0 bg-console-bg">
     <StatusBar :status="status" />
 
     <!-- 模型选择器：悬浮、自适应宽度、带动画下拉 -->

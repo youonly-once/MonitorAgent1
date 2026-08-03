@@ -38,7 +38,7 @@ const sidebarOpen = ref(false)
         </svg>
         <span class="font-mono text-sm text-console-muted">会话列表</span>
       </button>
-      <router-view class="flex flex-1 flex-col min-h-0" />
+      <router-view class="flex flex-1 min-w-0 flex-col min-h-0" />
     </div>
   </div>
 </template>
