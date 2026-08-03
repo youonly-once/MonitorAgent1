@@ -58,10 +58,121 @@ Milvus 连接模式：
 import argparse
 import os
 import sys
-from typing import List
+from typing import List, Iterator
+
+from langchain_community.document_loaders import UnstructuredMarkdownLoader
+from langchain_core.documents import Document
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+class SemanticMarkdownLoader(UnstructuredMarkdownLoader):
+    """
+    基于 Markdown 标题结构生成语义 Document
+
+    Element:
+        Title
+        NarrativeText
+        Table
+        ListItem
+        ...
+    聚合为:
+        Document
+        {
+            page_content:
+                标题 + 正文,
+
+            metadata:
+                source
+                headers
+        }
+    """
+
+
+    def lazy_load(self) -> Iterator[Document]:
+        """
+        LangChain Loader入口
+        """
+        yield from self.elements_to_documents()
+
+
+
+    def elements_to_documents(self) -> Iterator[Document]:
+        """
+        Element -> Document
+        """
+        has_body_content = False
+        elements = self._get_elements()
+        base_metadata = self._get_metadata()
+        # 当前标题路径
+        headers = {}
+        # 当前章节内容
+        current_content = []
+        def emit_document():
+            """
+            输出当前章节Document
+            """
+            if not current_content:
+                return None
+            metadata = base_metadata.copy()
+            # 使用字符串而非 list，避免 langchain_milvus 推断为 DataType.ARRAY
+            # 触发库内部 metadata_schema 为 None 时的下标错误
+            metadata["headers"] = "\n".join(headers.values())
+            return Document(
+                page_content="\n\n".join(
+                    current_content
+                ),
+                metadata=metadata
+            )
+
+        for element in elements:
+            category = getattr(
+                element,
+                "category",
+                ""
+            )
+            text = str(element).strip()
+            if not text:
+                continue
+            # -------------------------
+            # 标题
+            # -------------------------
+
+            if category == "Title":
+                if has_body_content:
+                    # 先输出上一章节
+                    doc = emit_document()
+                    if doc:
+                        yield doc
+                # 清空正文
+                current_content = []
+                # 获取标题层级
+                depth = getattr(
+                    element.metadata,
+                    "category_depth",
+                    1
+                )
+                # 更新标题
+                headers[depth] = text
+                # 删除更深层标题
+                for level in list(headers.keys()):
+                    if level > depth:
+                        del headers[level]
+                # 标题加入正文
+                current_content.append(
+                    text
+                )
+                has_body_content = False
+            else:
+                # 普通元素
+                current_content.append(
+                    text
+                )
+                has_body_content = True
+
+        # 文件结束，输出最后一块
+        doc = emit_document()
+        if doc:
+            yield doc
 
 def load_settings():
     """
@@ -137,7 +248,7 @@ def load_documents(doc_paths: List[str]) -> List:
 
         if ext == ".md":
             from langchain_community.document_loaders import UnstructuredMarkdownLoader
-            loader = UnstructuredMarkdownLoader(file_path)
+            loader = SemanticMarkdownLoader(file_path)
         elif ext == ".pdf":
             from langchain_community.document_loaders import PyPDFLoader
             loader = PyPDFLoader(file_path)
@@ -232,7 +343,9 @@ def create_milvus_store(settings, embedding, recreate: bool = False):
 
     if not recreate:
         try:
-            count = vector_store.client.count(collection_name=collection_name)
+            # 新版 pymilvus 已移除 MilvusClient.count()，改用 get_collection_stats()
+            stats = vector_store.client.get_collection_stats(collection_name=collection_name)
+            count = stats.get("row_count", 0)
             print(f"[INFO] 现有向量数量: {count}")
         except Exception as e:
             print(f"[INFO] 集合不存在或无法查询数量: {e}")
@@ -284,7 +397,8 @@ def add_documents_to_store(vector_store, documents: List, batch_size: int = 20):
         print(f"[INFO] 成功添加 {total_added} 个文档块")
 
         try:
-            count = vector_store.client.count(collection_name=vector_store.collection_name)
+            stats = vector_store.client.get_collection_stats(collection_name=vector_store.collection_name)
+            count = stats.get("row_count", 0)
             print(f"[INFO] 当前向量总数: {count}")
         except Exception as e:
             print(f"[WARN] 无法查询向量总数: {e}")
