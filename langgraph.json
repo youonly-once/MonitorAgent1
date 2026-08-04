@@ -1,0 +1,6 @@
+{
+  "dependencies": ["."],
+  "graphs": {
+    "event_agent": "./app/langgraph_api.py:graph"
+  }
+}
