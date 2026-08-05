@@ -1,10 +1,11 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import type { RouteRecordRaw } from 'vue-router'
 import ChatLayout from '@/pages/ChatLayout.vue'
 import ChatPage from '@/pages/ChatPage.vue'
 import LoginPage from '@/pages/LoginPage.vue'
 import { useAuth } from '@/stores/auth'
 
-const routes = [
+const routes: RouteRecordRaw[] = [
   {
     path: '/login',
     name: 'login',

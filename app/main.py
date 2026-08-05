@@ -11,9 +11,9 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from agent.tools.common import get_common_tools
-from agent.tools.weather import get_temperature, get_humidity
-from core.container.app_container import AppContainer
+from app.agent.tools.common import get_common_tools
+from app.agent.tools.weather import get_temperature, get_humidity
+from app.core.container.app_container import AppContainer
 
 # 启动前创建 container
 app_container = AppContainer()

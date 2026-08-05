@@ -1,0 +1,88 @@
+# 生产环境配置
+# 部署时通过环境变量 APP_ENV=production 触发加载本文件
+# 敏感字段（api_key、密码、SECRET_KEY）请部署前替换为真实值或改为从环境注入
+
+# 多模型配置
+llms:
+  default_llm: qwen3.7-max-2026-05-20
+  qwen3.7-max-2026-05-20:
+    provider: openai
+    model: qwen3.7-max-2026-06-08
+    # ⚠️ 部署前替换为真实密钥，建议改为环境变量注入
+    api_key: sk-98220bde55ee41b091cbe5ee20db520c
+    base_url: https://llm-s5hs5unsdba8f9i3.cn-beijing.maas.aliyuncs.com/compatible-mode/v1
+    streaming: true
+    temperature: 0.7
+    max_tokens: 4096
+    max_context_tokens: 262144
+    compact_threshold_ratio: 0.85
+    keep_last_messages: 4
+    stream_options: {"include_usage": true}
+    extra_body: {
+      "enable_thinking": true
+    }
+
+# 嵌入模型（DashScope，外网可访问）
+embedding:
+  provider: dashscope
+  model_name: qwen3.7-text-embedding
+  # ⚠️ 部署前替换为真实密钥
+  api_key: sk-98220bde55ee41b091cbe5ee20db520c
+
+# MCP 服务
+# 注意：容器内 127.0.0.1 指向容器自身，无法访问宿主机服务
+# host.docker.internal 在 Docker Desktop / Linux 20.10+ 上指向宿主机
+# 若 MCP 服务部署在其他主机，请改为对应 IP
+mcp_servers:
+  weather:
+    url: http://host.docker.internal:8095/mcp/weather
+    transport: streamable_http
+    headers: {}
+    login_url: http://host.docker.internal:8095/login/enter
+    # ⚠️ 部署前替换为真实凭据
+    login_username: shuxinsheng
+    login_password: "123qweASD,."
+    enable: true
+    login_token_header: sx-jwt
+    login_aes_key: Xis8sOSo389sjS90
+
+# LangGraph checkpoint 持久化（sqlite 文件模式）
+CHECKPOINTER_TYPE: sqlite
+SQLITE_PATH: ./data/checkpoints.db
+
+# API 监听地址
+# 必须为 0.0.0.0 才能被同容器内 nginx 反代访问（127.0.0.1 仅本机）
+API_HOST: 0.0.0.0
+API_PORT: 8000
+
+# 向量数据库（Milvus Lite 文件模式，无需独立 Milvus 服务）
+VECTOR_STORE_TYPE: milvus
+MILVUS_URI: ./data/rag.db
+MILVUS_COLLECTION_NAME: iot_agent_docs
+
+# Retriever 检索参数
+RETRIEVER_TOP_K: 5
+RETRIEVER_SCORE_THRESHOLD: 0.9
+
+# 日志级别（生产环境用 INFO，减少日志量）
+LOG_LEVEL: INFO
+
+# 提示词模板目录（相对 app/ 工作目录）
+PROMPT_TEMPLATE_DIR: agent/prompts
+AGENT_NAME: IoT Agent
+
+# JWT 认证
+# ⚠️ 部署前替换为强随机密钥（建议 openssl rand -hex 32 生成）
+SECRET_KEY: change-me-in-production-please-use-a-strong-random-key
+ACCESS_TOKEN_EXPIRE_MINUTES: 120
+REFRESH_TOKEN_EXPIRE_DAYS: 7
+JWT_ALGORITHM: HS256
+
+# 用户库（SQLite 文件模式，与 checkpointer 共用 data/ 目录）
+AUTH_DB_TYPE: sqlite
+AUTH_DB_PATH: ./data/auth.db
+
+# 初始管理员账号（首次启动时自动创建）
+# ⚠️ 部署前修改默认密码
+INIT_ADMIN_USERNAME: admin
+INIT_ADMIN_PASSWORD: admin123
