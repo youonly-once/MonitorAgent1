@@ -2,11 +2,11 @@
 # 多模型配置
 # provider 可选：openai（默认，OpenAI 兼容） / dashscope / ollama / anthropic / google
 llms:
-  default_llm: qwen3.5:9b
+  default_llm: qwen3.7-max-2026-05-20
   # Kimi 模型（代码能力强，OpenAI 兼容）
   qwen3.7-max-2026-05-20:
     provider: openai
-    model: qwen3.7-max-preview
+    model: qwen3.7-max-2026-06-08
     api_key: sk-98220bde55ee41b091cbe5ee20db520c
     base_url: https://llm-s5hs5unsdba8f9i3.cn-beijing.maas.aliyuncs.com/compatible-mode/v1
     streaming: true
@@ -27,7 +27,7 @@ llms:
   # 本地 Ollama 示例：取消下方注释并启动 ollama 服务即可使用
   qwen3.5:9b:
      provider: ollama
-     model: Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-Q4_K_M:latest
+     model: qwen3.5:9b
      base_url: http://127.0.0.1:11434/
      streaming: True
      temperature: 0.7
@@ -54,7 +54,7 @@ mcp_servers:
     login_url: http://127.0.0.1:8095/login/enter
     login_username: shuxinsheng
     login_password: "123qweASD,."
-    enable: false
+    enable: true
     login_token_header: sx-jwt
     login_aes_key: Xis8sOSo389sjS90
 

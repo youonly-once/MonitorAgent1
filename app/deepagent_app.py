@@ -21,10 +21,15 @@ create_deep_agent 内部自动装配：
 
 运行方式（需在 app/ 目录下执行）：
     python deepagent_app.py
+
+对外提供可复用函数：
+    build_deep_agent_graph(settings, checkpointer, print_progress)
+    供 deep_agent.py（LangGraph Studio 入口）复用，避免重复构建逻辑。
 """
 
 import asyncio
 import sys
+from typing import TYPE_CHECKING, Optional
 
 from deepagents import SubAgent, create_deep_agent
 from langchain_core.messages import AIMessageChunk, HumanMessage, ToolMessage
@@ -33,7 +38,7 @@ from agent.prompts.engine import load_prompt_template_engine
 from agent.tools.common import get_common_tools
 from agent.tools.rag_search import create_rag_tool
 from agent.tools.weather import get_humidity, get_temperature
-from core.config.settings import LLMConfig, load_settings
+from core.config.settings import LLMConfig, Settings, load_settings
 from core.container.mcp_container import create_mcp_client, initialize_mcp_auth
 from core.container.rag_container import (
     create_chroma_store,
@@ -43,6 +48,10 @@ from core.container.rag_container import (
 from core.llm.llm_factory import build_chat_model
 from db.checkpointer import create_checkpointer
 from deepagents.backends.filesystem import FilesystemBackend
+
+if TYPE_CHECKING:
+    # 仅用于类型注解，避免运行时不必要的导入与潜在循环依赖
+    from langgraph.graph.state import CompiledStateGraph
 
 
 # 任务规划引导文本：让模型借助内置文件系统工具维护 TODO 清单，
@@ -315,27 +324,45 @@ async def chat_loop(graph) -> None:
             print(f"\n[执行出错] {e}")
 
 
-async def main() -> None:
+async def build_deep_agent_graph(
+    settings: Optional[Settings] = None,
+    checkpointer=None,
+    print_progress: bool = False,
+) -> "CompiledStateGraph":
     """
-    DeepAgent 主入口。
+    构建 Deep Agent 图实例，供 CLI 与 LangGraph Studio 入口复用。
 
-    执行流程：
-        1. 加载应用配置；
-        2. 解析默认模型并创建 LLM 实例；
-        3. 加载系统提示词；
-        4. 收集工具：本地 + MCP（可选）+ RAG（可选）；
-        5. 构建子 agent 列表；
-        6. 创建 Checkpointer 并通过 create_deep_agent 构建 Deep Agent；
-        7. 进入命令行交互循环。
+    统一封装配置加载、模型创建、工具收集、子 agent 构建、backend 创建与
+    create_deep_agent 调用。CLI 与 Studio 入口仅需传入不同的 checkpointer
+    策略即可复用同一份构建逻辑，避免代码重复。
 
-    注意：
+    Args:
+        settings: 应用配置对象；None 时调用 load_settings() 加载。
+        checkpointer: Checkpointer 实例。CLI 传入自建的 sqlite checkpointer；
+            LangGraph Studio 入口应传 None，由平台在运行时注入。
+        print_progress: 是否在 stdout 打印工具加载进度。CLI 用 True，
+            Studio 入口用 False 避免污染 langgraph CLI 输出。
+
+    Returns:
+        CompiledStateGraph: 已编译的 Deep Agent 图实例。
+
+    Raises:
+        SystemExit: 当未配置任何可用模型时（_resolve_default_llm_config 触发）。
+
+    Note:
         - 不预绑定工具到 LLM，由 create_deep_agent 内部统一处理工具绑定；
         - create_deep_agent 内部自动装配 SummarizationMiddleware、
           SubAgentMiddleware、FilesystemMiddleware 等中间件；
         - 默认 recursion_limit=9999，支持长 horizon 多步任务。
     """
+    def _log(msg: str) -> None:
+        """按 print_progress 开关输出进度信息，避免污染 Studio 入口输出。"""
+        if print_progress:
+            print(msg)
+
     # 1. 加载配置
-    settings = load_settings()
+    if settings is None:
+        settings = load_settings()
 
     # 2. 解析默认模型配置并创建 LLM 实例
     model_key, llm_config = _resolve_default_llm_config(settings)
@@ -347,48 +374,68 @@ async def main() -> None:
 
     # 4. 收集工具：本地 + MCP（可选）+ RAG（可选）
     tools = _collect_local_tools()
-    print(f"已加载 {len(tools)} 个本地工具：{[t.name for t in tools]}")
+    _log(f"已加载 {len(tools)} 个本地工具：{[t.name for t in tools]}")
 
     mcp_tools = await _collect_mcp_tools(settings)
     if mcp_tools:
         tools.extend(mcp_tools)
-        print(f"已加载 {len(mcp_tools)} 个 MCP 工具：{[t.name for t in mcp_tools]}")
+        _log(f"已加载 {len(mcp_tools)} 个 MCP 工具：{[t.name for t in mcp_tools]}")
     else:
-        print("未启用 MCP 服务器或无可用 MCP 工具")
+        _log("未启用 MCP 服务器或无可用 MCP 工具")
 
     rag_tools = _collect_rag_tool(settings)
     if rag_tools:
         tools.extend(rag_tools)
-        print(f"已加载 {len(rag_tools)} 个 RAG 工具：{[t.name for t in rag_tools]}")
+        _log(f"已加载 {len(rag_tools)} 个 RAG 工具：{[t.name for t in rag_tools]}")
     else:
-        print("未加载 RAG 工具（向量库未启用或初始化失败）")
+        _log("未加载 RAG 工具（向量库未启用或初始化失败）")
 
     # 5. 构建子 agent
     subagents = _build_subagents(llm)
-    print(f"已配置 {len(subagents)} 个子 agent：{[s['name'] for s in subagents]}")
+    _log(f"已配置 {len(subagents)} 个子 agent：{[s['name'] for s in subagents]}")
 
-    print(f"使用模型：{llm_config.model}（{model_key}）")
-    print("内置能力：自动工具调用 / 子 agent 委派 / 上下文自动压缩 / 文件系统工具")
+    _log(f"使用模型：{llm_config.model}（{model_key}）")
+    _log("内置能力：自动工具调用 / 子 agent 委派 / 上下文自动压缩 / 文件系统工具")
 
-    # 6. 创建文件系统后端与 Checkpointer，构建 Deep Agent
+    # 6. 创建文件系统后端
     #    FilesystemBackend：让内置 ls/read_file/glob/grep 等工具直接访问真实磁盘，
     #    否则默认 StateBackend 是空内存，模型看不到任何文件会转而要求用户粘贴代码。
     #    root_dir 默认为当前工作目录（app/），可通过传入绝对路径扩大访问范围。
     #    virtual_mode=False 允许绝对路径访问，便于检查项目任意目录。
     backend = FilesystemBackend(root_dir=".", virtual_mode=False)
 
-    #    create_deep_agent 内部完成 model.bind_tools(tools)，
+    # 7. create_deep_agent 内部完成 model.bind_tools(tools)，
     #    并自动装配中间件栈（SummarizationMiddleware 等）
+    return create_deep_agent(
+        model=llm,
+        tools=tools,
+        #system_prompt=system_prompt,
+        #subagents=subagents,
+        backend=backend,
+       # checkpointer=checkpointer,
+    )
+
+
+async def main() -> None:
+    """
+    DeepAgent CLI 主入口。
+
+    使用项目自建的 sqlite checkpointer 调用 build_deep_agent_graph 构建图，
+    并进入命令行交互循环。
+
+    执行流程：
+        1. 加载应用配置；
+        2. 使用 create_checkpointer 创建 sqlite 持久化器；
+        3. 调用 build_deep_agent_graph 构建图（启用进度打印）；
+        4. 进入 chat_loop 命令行交互。
+    """
+    settings = load_settings()
     async with create_checkpointer(settings) as checkpointer:
-        graph = create_deep_agent(
-            model=llm,
-            tools=tools,
-            system_prompt=system_prompt,
-            subagents=subagents,
-            backend=backend,
+        graph = await build_deep_agent_graph(
+            settings=settings,
             checkpointer=checkpointer,
+            print_progress=True,
         )
-        # 7. 进入交互循环
         await chat_loop(graph)
 
 
