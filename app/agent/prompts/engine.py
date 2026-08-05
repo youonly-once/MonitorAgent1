@@ -8,9 +8,9 @@
 - 多场景提示词管理（系统提示词、工具调用、错误处理等）
 
 使用方式：
-    from prompts.engine import PromptTemplateEngine
-    
-    engine = PromptTemplateEngine("app/prompts")
+    from app.agent.prompts.engine import PromptTemplateEngine
+
+    engine = PromptTemplateEngine("app/agent/prompts")
     system_prompt = engine.render("system/main.txt", {"agent_name": "IoT Agent"})
 """
 

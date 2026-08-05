@@ -15,8 +15,8 @@ Chat 业务子容器模块。
 
 from dependency_injector import containers, providers
 
-from modules.chat.chat_service import ChatService
-from modules.chat.task_manager import TaskManager
+from app.modules.chat.chat_service import ChatService
+from app.modules.chat.task_manager import TaskManager
 
 
 class ChatContainer(containers.DeclarativeContainer):

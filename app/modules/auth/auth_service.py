@@ -19,7 +19,7 @@ from jose import JWTError, jwt
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from modules.auth.auth_models import User
+from app.modules.auth.auth_models import User
 
 
 class AuthService:

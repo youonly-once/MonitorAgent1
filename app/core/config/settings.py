@@ -12,7 +12,7 @@ import os
 from pydantic import BaseModel
 from pydantic_settings import BaseSettings
 
-from utils.loader import load_yaml
+from app.utils.loader import load_yaml
 
 
 class MCPServerConfig(BaseModel):
@@ -141,7 +141,7 @@ class Settings(BaseSettings):
     mcp_servers: dict[str, MCPServerConfig]
     # LangGraph checkpoint
     CHECKPOINTER_TYPE: str = "memory"
-    SQLITE_PATH: str = "./data/checkpoints.db"
+    SQLITE_PATH: str = "./app/data/checkpoints.db"
     # API
     API_HOST: str = "127.0.0.1"
     API_PORT: int = 8000
@@ -154,13 +154,13 @@ class Settings(BaseSettings):
     # Milvus 向量数据库
     MILVUS_HOST: str = "localhost"
     MILVUS_PORT: int = 19530
-    MILVUS_URI: str = "./data/rag.db"
+    MILVUS_URI: str = "./app/data/rag.db"
     MILVUS_COLLECTION_NAME: str = "iot_agent_docs"
     # Chroma 向量数据库
-    CHROMA_PERSIST_DIRECTORY: str = "./data/chroma"
+    CHROMA_PERSIST_DIRECTORY: str = "./app/data/chroma"
     CHROMA_COLLECTION_NAME: str = "iot_agent_docs"
     # 提示词模板
-    PROMPT_TEMPLATE_DIR: str = "app/prompts"
+    PROMPT_TEMPLATE_DIR: str = "app/agent/prompts"
     AGENT_NAME: str = "IoT Agent"
     # JWT 认证
     SECRET_KEY: str = "change-me-in-production-please-use-a-strong-random-key"
@@ -169,7 +169,7 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     # 用户库（独立于 checkpointer）
     AUTH_DB_TYPE: str = "sqlite"
-    AUTH_DB_PATH: str = "./data/auth.db"
+    AUTH_DB_PATH: str = "./app/data/auth.db"
     AUTH_DB_HOST: str = "localhost"
     AUTH_DB_PORT: int = 5432
     AUTH_DB_USER: str = "postgres"
@@ -189,6 +189,6 @@ def load_settings() -> Settings:
         Settings: 类型安全且已校验的应用配置实例。
     """
     app_env = os.getenv("APP_ENV", "development")
-    config = load_yaml(f"core/config/yaml/{app_env}.yaml")
+    config = load_yaml(f"app/core/config/yaml/{app_env}.yaml")
     return Settings(**config)
 

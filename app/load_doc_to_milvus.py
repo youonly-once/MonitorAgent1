@@ -63,7 +63,8 @@ from typing import List, Iterator
 from langchain_community.document_loaders import UnstructuredMarkdownLoader
 from langchain_core.documents import Document
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# 将项目根目录（app/ 的父目录）加入 sys.path，使 "from app.xxx" 全路径导入生效
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 class SemanticMarkdownLoader(UnstructuredMarkdownLoader):
     """
@@ -184,7 +185,7 @@ def load_settings():
     Returns:
         Settings: 类型安全的配置对象
     """
-    from core.config.settings import load_settings
+    from app.core.config.settings import load_settings
     return load_settings()
 
 
@@ -201,7 +202,7 @@ def create_embedding(settings):
     Returns:
         Embeddings: 嵌入模型实例
     """
-    from core.container.rag_container import create_embedding
+    from app.core.container.rag_container import create_embedding
     return create_embedding(settings)
 
 

@@ -7,7 +7,7 @@
 
 from dependency_injector import containers, providers
 
-from modules.thread.thread_service import ThreadService
+from app.modules.thread.thread_service import ThreadService
 
 
 class ThreadContainer(containers.DeclarativeContainer):

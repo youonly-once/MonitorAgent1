@@ -12,6 +12,6 @@
   mapper 注册、外键解析等隐性问题
 """
 
-from modules.auth.auth_models import Thread
+from app.modules.auth.auth_models import Thread
 
 __all__ = ["Thread"]

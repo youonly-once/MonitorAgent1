@@ -6,7 +6,7 @@
 
 from dependency_injector import containers, providers
 
-from core.config.settings import load_settings
+from app.core.config.settings import load_settings
 
 
 class ConfigContainer(containers.DeclarativeContainer):

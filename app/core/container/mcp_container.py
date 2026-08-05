@@ -14,7 +14,7 @@ import logging
 from dependency_injector import containers, providers
 from langchain_mcp_adapters.client import MultiServerMCPClient
 
-from utils.mcp_auth import login_and_get_token
+from app.utils.mcp_auth import login_and_get_token
 
 logger = logging.getLogger(__name__)
 

@@ -5,6 +5,15 @@
 并通过 Uvicorn 启动 ASGI 服务。
 """
 
+# 运行前 cwd 修正：本模块被直接执行（python app/main.py）时 cwd 默认是 app/，
+# 但配置中的相对路径（./app/data/xxx、app/agent/prompts、app/core/config/yaml）
+# 均基于项目根解析，因此需先切到项目根（app/ 的父目录）。
+# 被作为 "app.main:create_app" 工厂导入时，uvicorn 的 cwd 已是项目根，此处切换无害。
+import os as _os
+_PROJECT_ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+if _os.getcwd() != _PROJECT_ROOT:
+    _os.chdir(_PROJECT_ROOT)
+
 from contextlib import asynccontextmanager
 
 import uvicorn
@@ -37,23 +46,21 @@ async def lifespan(app: FastAPI):
     Yields:
         None: 控制权交还给 FastAPI，开始接收请求。
     """
-    # 注意：模块字符串必须与 main.py 顶部的 import 路径保持一致（modules.xxx，不带 app. 前缀）。
-    # 项目使用 PEP 420 命名空间包（无 __init__.py），若 sys.path 同时包含项目根和 app/，
-    # "app.modules.xxx" 与 "modules.xxx" 会解析为两个不同的模块对象，
-    # 导致 wire() 把 injections 绑定到 FastAPI 实际不使用的那个模块上，
-    # @inject 的 _patched 包装虽在但 injections 为空，Provide 标记原样透传，触发 AttributeError。
+    # 注意：模块字符串必须与 main.py 顶部的 import 路径保持一致（app.modules.xxx，带 app. 前缀）。
+    # 项目统一使用长前缀 import（from app.xxx），sys.path 只保留项目根目录，
+    # 避免命名空间包在双路径下解析为不同模块对象导致 wire() 绑定失效。
     app_container.wire(
         modules=[
-            "modules.auth.auth_api",
-            "modules.auth.dependencies",
-            "modules.chat.chat_api",
-            "modules.thread.thread_api",
+            "app.modules.auth.auth_api",
+            "app.modules.auth.dependencies",
+            "app.modules.chat.chat_api",
+            "app.modules.thread.thread_api",
         ]
     )
     app.state.container = app_container
 
     # 初始化用户库表结构
-    from modules.auth.auth_models import AuthBase
+    from app.modules.auth.auth_models import AuthBase
     auth_engine = app_container.auth_container.engine()
     async with auth_engine.begin() as conn:
         await conn.run_sync(AuthBase.metadata.create_all)
@@ -69,7 +76,7 @@ async def lifespan(app: FastAPI):
         admin_password='admin123',
     )
 
-    from core.container.mcp_container import initialize_mcp_auth, set_mcp_tools
+    from app.core.container.mcp_container import initialize_mcp_auth, set_mcp_tools
     await initialize_mcp_auth(settings)
     local_tools = [
         get_temperature,
@@ -97,9 +104,9 @@ def create_app() -> FastAPI:
         debug=settings.LOG_LEVEL == "DEBUG",
         lifespan=lifespan,
     )
-    from modules.chat.chat_api import router as chat_router
-    from modules.auth.auth_api import router as auth_router
-    from modules.thread.thread_api import router as thread_router
+    from app.modules.chat.chat_api import router as chat_router
+    from app.modules.auth.auth_api import router as auth_router
+    from app.modules.thread.thread_api import router as thread_router
     app.include_router(auth_router)
     app.include_router(chat_router)
     app.include_router(thread_router)

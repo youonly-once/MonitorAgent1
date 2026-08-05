@@ -48,7 +48,7 @@ mcp_servers:
 
 # LangGraph checkpoint 持久化（sqlite 文件模式）
 CHECKPOINTER_TYPE: sqlite
-SQLITE_PATH: ./data/checkpoints.db
+SQLITE_PATH: ./app/data/checkpoints.db
 
 # API 监听地址
 # 必须为 0.0.0.0 才能被同容器内 nginx 反代访问（127.0.0.1 仅本机）
@@ -57,7 +57,7 @@ API_PORT: 8000
 
 # 向量数据库（Milvus Lite 文件模式，无需独立 Milvus 服务）
 VECTOR_STORE_TYPE: milvus
-MILVUS_URI: ./data/rag.db
+MILVUS_URI: ./app/data/rag.db
 MILVUS_COLLECTION_NAME: iot_agent_docs
 
 # Retriever 检索参数
@@ -68,7 +68,7 @@ RETRIEVER_SCORE_THRESHOLD: 0.9
 LOG_LEVEL: INFO
 
 # 提示词模板目录（相对 app/ 工作目录）
-PROMPT_TEMPLATE_DIR: agent/prompts
+PROMPT_TEMPLATE_DIR: app/agent/prompts
 AGENT_NAME: IoT Agent
 
 # JWT 认证
@@ -80,7 +80,7 @@ JWT_ALGORITHM: HS256
 
 # 用户库（SQLite 文件模式，与 checkpointer 共用 data/ 目录）
 AUTH_DB_TYPE: sqlite
-AUTH_DB_PATH: ./data/auth.db
+AUTH_DB_PATH: ./app/data/auth.db
 
 # 初始管理员账号（首次启动时自动创建）
 # ⚠️ 部署前修改默认密码

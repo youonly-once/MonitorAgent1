@@ -31,7 +31,7 @@ prompt -> context_check -> [compress_router] -> compact_node(循环) / llm -> EN
 from langgraph.constants import START, END
 from langgraph.graph import StateGraph
 
-from utils.image_util import display_graph
+from app.utils.image_util import display_graph
 from .llm_graph.graph import create_llm_subgraph
 from .nodes import (
     ApproveToolNode,

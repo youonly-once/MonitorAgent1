@@ -12,9 +12,9 @@ from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError
 from jose.exceptions import ExpiredSignatureError
 
-from core.container.app_container import AppContainer
-from modules.auth.auth_models import User
-from modules.auth.auth_service import AuthService
+from app.core.container.app_container import AppContainer
+from app.modules.auth.auth_models import User
+from app.modules.auth.auth_service import AuthService
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
 

@@ -12,11 +12,11 @@
 from dependency_injector.wiring import inject, Provide
 from fastapi import APIRouter, Depends, HTTPException
 
-from core.container.app_container import AppContainer
-from modules.auth.auth_models import User
-from modules.auth.dependencies import get_current_user
-from modules.chat.chat_service import ChatService
-from modules.thread.thread_service import ThreadService
+from app.core.container.app_container import AppContainer
+from app.modules.auth.auth_models import User
+from app.modules.auth.dependencies import get_current_user
+from app.modules.chat.chat_service import ChatService
+from app.modules.thread.thread_service import ThreadService
 
 router = APIRouter(
     prefix="/agent/threads",

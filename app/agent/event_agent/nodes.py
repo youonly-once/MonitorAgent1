@@ -17,7 +17,7 @@ from langgraph.config import get_stream_writer
 from langgraph.prebuilt import ToolNode
 from langgraph.types import interrupt
 
-from utils.json_util import format_json
+from app.utils.json_util import format_json
 
 
 def _build_rejected_tool_messages(total_tool_calls, approved_tool_calls):

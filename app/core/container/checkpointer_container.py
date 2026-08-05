@@ -9,7 +9,7 @@
 
 from dependency_injector import containers, providers
 
-from db.checkpointer import create_checkpointer
+from app.db.checkpointer import create_checkpointer
 
 
 class CheckPointerContainer(containers.DeclarativeContainer):

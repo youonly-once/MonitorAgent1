@@ -15,7 +15,7 @@ Agent 基础设施子容器模块。
 
 from dependency_injector import containers, providers
 
-from agent.event_agent.graph import create_event_graph
+from app.agent.event_agent.graph import create_event_graph
 
 
 class AgentContainer(containers.DeclarativeContainer):

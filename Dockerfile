@@ -10,7 +10,9 @@ RUN apt-get update && \
     rm -rf /var/lib/apt/lists/* && \
     rm -f /etc/nginx/sites-enabled/default
 
-# 构建阶段工作目录：用于复制文件
+# 工作目录为项目根（/app）
+# 代码内部统一使用 "from app.xxx" 全路径导入，仅需项目根在 sys.path
+# 配置中的相对路径（./app/data/*.db、app/agent/prompts）均基于项目根解析
 WORKDIR /app
 
 # 先复制依赖清单，利用 Docker 层缓存（依赖变动少时跳过 pip install）
@@ -33,23 +35,13 @@ COPY entrypoint.sh /entrypoint.sh
 # 兼容 Windows CRLF 换行（git 可能转换），并赋予执行权限
 RUN sed -i 's/\r$//' /entrypoint.sh && chmod +x /entrypoint.sh
 
-# 运行时工作目录切换到内层 app/ 目录
-# 原因：production.yaml 中的相对路径（./data/*.db、agent/prompts）
-# 均基于 app/ 作为 cwd 解析，与本地运行方式保持一致
-WORKDIR /app/app
+# 数据持久化卷：data/ 内含 SQLite 数据库与 Milvus Lite 向量库
+# 部署时用 -v <宿主机路径>:/app/data 挂载，避免容器重启丢失数据
+VOLUME ["/app/data"]
 
-# PYTHONPATH 同时包含外层 /app 和内层 /app/app：
-# - /app：让 uvicorn 的 "app.main:create_app" 能导入 app 命名空间包
-# - /app/app：让代码内部的 from agent... / from core... / from modules... 正常解析
-ENV PYTHONPATH=/app:/app/app
-
-# 设置生产环境变量，触发 load_settings() 读取 production.yaml
+# 设置生产环境变量，触发 - 读取 production.yaml
 ENV APP_ENV=production \
     PYTHONUNBUFFERED=1
-
-# 数据持久化卷：data/ 内含 SQLite 数据库与 Milvus Lite 向量库
-# 部署时用 -v <宿主机路径>:/app/app/data 挂载，避免容器重启丢失数据
-VOLUME ["/app/app/data"]
 
 # 容器内 nginx 监听 80 端口
 # 对外访问：docker run -p 8096:80 ... 即可通过宿主机 8096 端口访问服务

@@ -7,7 +7,7 @@
 
 from langchain.tools import tool
 
-from modules.weather.weather_service import WeatherService
+from app.modules.weather.weather_service import WeatherService
 
 weather_service = WeatherService()
 

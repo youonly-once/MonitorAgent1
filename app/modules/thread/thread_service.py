@@ -18,7 +18,7 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from modules.thread.thread_models import Thread
+from app.modules.thread.thread_models import Thread
 
 
 class ThreadService:

@@ -16,8 +16,8 @@ LLM 容器模块。
 
 from dependency_injector import containers, providers
 
-from core.llm.llm_factory import create_llm_with_tools
-from agent.prompts.engine import load_prompt_template_engine
+from app.core.llm.llm_factory import create_llm_with_tools
+from app.agent.prompts.engine import load_prompt_template_engine
 
 
 def create_llms_factory(settings, mcp_tools, extra_tools=None):

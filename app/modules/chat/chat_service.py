@@ -13,7 +13,7 @@ from langchain_core.messages import HumanMessage, ToolMessage
 from langgraph.types import Command
 from starlette.responses import StreamingResponse
 
-from modules.chat.task_manager import TaskManager
+from app.modules.chat.task_manager import TaskManager
 
 logger = logging.getLogger(__name__)
 

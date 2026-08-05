@@ -19,7 +19,7 @@ context_check 与 llm 均从 state 读取，避免重复渲染。
 from langgraph.constants import START, END
 from langgraph.graph import StateGraph
 
-from utils.image_util import display_graph
+from app.utils.image_util import display_graph
 from .nodes import ContextCheckNode, ContextCompactNode, PromptNode, LlmNode
 from .router import compress_router
 from .state import LLMSubState

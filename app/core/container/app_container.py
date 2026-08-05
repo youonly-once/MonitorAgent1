@@ -17,16 +17,16 @@ RAG 工具注入流程：
 
 from dependency_injector import containers, providers
 
-from agent.tools.rag_search import create_rag_tool
-from core.container.agent_container import AgentContainer
-from core.container.auth_container import AuthContainer
-from core.container.chat_container import ChatContainer
-from core.container.checkpointer_container import CheckPointerContainer
-from core.container.config_container import ConfigContainer
-from core.container.llm_container import LLMContainer
-from core.container.mcp_container import McpContainer
-from core.container.rag_container import RagContainer
-from core.container.thread_container import ThreadContainer
+from app.agent.tools.rag_search import create_rag_tool
+from app.core.container.agent_container import AgentContainer
+from app.core.container.auth_container import AuthContainer
+from app.core.container.chat_container import ChatContainer
+from app.core.container.checkpointer_container import CheckPointerContainer
+from app.core.container.config_container import ConfigContainer
+from app.core.container.llm_container import LLMContainer
+from app.core.container.mcp_container import McpContainer
+from app.core.container.rag_container import RagContainer
+from app.core.container.thread_container import ThreadContainer
 
 
 def _assemble_all_tools(mcp_tools, rag_tools):

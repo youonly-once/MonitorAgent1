@@ -34,19 +34,19 @@ from typing import TYPE_CHECKING, Optional
 from deepagents import SubAgent, create_deep_agent
 from langchain_core.messages import AIMessageChunk, HumanMessage, ToolMessage
 
-from agent.prompts.engine import load_prompt_template_engine
-from agent.tools.common import get_common_tools
-from agent.tools.rag_search import create_rag_tool
-from agent.tools.weather import get_humidity, get_temperature
-from core.config.settings import LLMConfig, Settings, load_settings
-from core.container.mcp_container import create_mcp_client, initialize_mcp_auth
-from core.container.rag_container import (
+from app.agent.prompts.engine import load_prompt_template_engine
+from app.agent.tools.common import get_common_tools
+from app.agent.tools.rag_search import create_rag_tool
+from app.agent.tools.weather import get_humidity, get_temperature
+from app.core.config.settings import LLMConfig, Settings, load_settings
+from app.core.container.mcp_container import create_mcp_client, initialize_mcp_auth
+from app.core.container.rag_container import (
     create_chroma_store,
     create_embedding,
     create_milvus_store,
 )
-from core.llm.llm_factory import build_chat_model
-from db.checkpointer import create_checkpointer
+from app.core.llm.llm_factory import build_chat_model
+from app.db.checkpointer import create_checkpointer
 from deepagents.backends.filesystem import FilesystemBackend
 
 if TYPE_CHECKING:

@@ -23,7 +23,7 @@ from langchain_core.messages import (
 )
 from langgraph.config import get_stream_writer
 
-from core.config.settings import LLMConfig
+from app.core.config.settings import LLMConfig
 
 
 class ContextCheckNode:

@@ -9,11 +9,11 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from jose import JWTError
 from jose.exceptions import ExpiredSignatureError
 
-from core.container.app_container import AppContainer
-from modules.auth.auth_models import User
-from modules.auth.auth_service import AuthService
-from modules.auth.dependencies import get_current_user, require_admin, _auth_error
-from modules.auth.schemas import (
+from app.core.container.app_container import AppContainer
+from app.modules.auth.auth_models import User
+from app.modules.auth.auth_service import AuthService
+from app.modules.auth.dependencies import get_current_user, require_admin, _auth_error
+from app.modules.auth.schemas import (
     CreateUserRequest,
     LoginRequest,
     RefreshRequest,

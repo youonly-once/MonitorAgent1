@@ -2,13 +2,12 @@
 # 容器启动脚本：后台拉起 uvicorn（FastAPI），前台运行 nginx 保持容器存活
 set -e
 
-cd /app/app
+cd /app
 
 # 后台启动 FastAPI 后端
 # --factory 调用 app.main:create_app 工厂函数创建实例
 # 监听 127.0.0.1:8000 仅供同容器内 nginx 反代访问，无需对外暴露
-# PYTHONPATH 已在 Dockerfile 中设置为 /app:/app/app，
-# 使 "app.main" 与代码内部 "from agent..." / "from modules..." 均可正常导入
+# 代码内部统一使用 "from app.xxx" 全路径导入，项目根 /app 即在 sys.path
 uvicorn app.main:create_app \
     --host 127.0.0.1 \
     --port 8000 \
