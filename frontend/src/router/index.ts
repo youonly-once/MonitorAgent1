@@ -37,7 +37,8 @@ const routes: RouteRecordRaw[] = [
 ]
 
 const router = createRouter({
-  history: createWebHistory(),
+  // 子路径部署：history base 需与 vite.config.ts 的 base 一致
+  history: createWebHistory(import.meta.env.BASE_URL),
   routes,
 })
 

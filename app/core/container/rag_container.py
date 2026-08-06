@@ -21,13 +21,21 @@ def create_embedding(settings: Settings):
     - openai：OpenAI 官方或兼容服务
     - sentence_transformers：Sentence Transformers 本地模型
 
+    当 EmbeddingConfig.proxy 配置代理地址时，对需要外网访问的 provider
+    （openai / dashscope）启用代理；本地 provider（ollama / sentence_transformers）不走代理。
+
     Args:
-        settings: 应用配置对象，包含 embedding 配置。
+        settings: 应用配置对象，包含 embedding 配置（含 proxy 字段）。
 
     Returns:
         Embeddings: 配置好的 Embedding 模型实例。
     """
+    from app.core.llm.llm_factory import build_http_client
+
     config = settings.embedding
+    # 从 EmbeddingConfig.proxy 读取代理（仅对该 embedding 实例生效）
+    proxy = getattr(config, "proxy", None)
+    http_client = build_http_client(proxy) if proxy else None
 
     if config.provider == "ollama":
         from langchain_ollama import OllamaEmbeddings
@@ -49,6 +57,16 @@ def create_embedding(settings: Settings):
             kwargs["model"] = config.model_name
         if config.model_kwargs:
             kwargs.update(config.model_kwargs)
+        # DashScope SDK 底层 requests 读取环境变量，无法通过 http_client 注入
+        # 使用显式赋值（覆盖已有值）确保 DashScope 走代理
+        # 副作用：进程内其他读取环境变量的 HTTP 客户端也会走代理，
+        # 但 MCP/checkpointer 等均用 httpx（不读环境变量），实际无影响
+        if proxy:
+            import os
+            os.environ["HTTP_PROXY"] = proxy
+            os.environ["HTTPS_PROXY"] = proxy
+            # 排除内网地址，避免 MCP 等内网服务误走代理（保险措施）
+            os.environ.setdefault("NO_PROXY", "localhost,127.0.0.1,host.docker.internal")
         return DashScopeEmbeddings(**kwargs)
 
     elif config.provider == "openai":
@@ -61,6 +79,9 @@ def create_embedding(settings: Settings):
             kwargs["api_key"] = config.api_key
         if config.model_kwargs:
             kwargs.update(config.model_kwargs)
+        # OpenAIEmbeddings 底层 httpx，直接注入 http_client
+        if http_client is not None:
+            kwargs["http_client"] = http_client
         return OpenAIEmbeddings(**kwargs)
 
     elif config.provider == "sentence_transformers":

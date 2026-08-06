@@ -15,12 +15,15 @@ def display_graph(graph:CompiledStateGraph,name:str):
     注意：本函数依赖 graph.get_graph().draw_mermaid_png 能力，
     且会调用 os.startfile 打开系统默认的图片查看器，因此仅在
     本地开发环境（尤其是 Windows + Jupyter）下适用。
-    IPython 的 import 延迟到函数体内，避免在无 IPython 环境
-    （如生产容器）下模块加载即失败。
+    在无 IPython 环境（如生产容器）下静默跳过，避免阻塞业务流程。
 
     Args:
         graph: 编译后的状态图实例。
     """
-    from IPython.display import Image, display
+    try:
+        from IPython.display import Image, display
+    except ImportError:
+        # 生产容器等无 IPython 环境：静默跳过，不影响业务
+        return
     display(Image(graph.get_graph().draw_mermaid_png(output_file_path=name)))
     #os.startfile("graph.png")

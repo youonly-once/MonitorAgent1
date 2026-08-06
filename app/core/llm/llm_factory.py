@@ -8,12 +8,32 @@
 新增 provider 时只需新增一个 builder 并在 PROVIDER_BUILDERS 中注册。
 """
 
-from typing import Callable, Dict
+from typing import Callable, Dict, Optional
 
 from langchain_core.language_models import BaseChatModel
 
 # 各 provider 构造函数字典，键为 provider 标识，值为 builder 函数
 PROVIDER_BUILDERS: Dict[str, Callable[..., BaseChatModel]] = {}
+
+
+def build_http_client(proxy: Optional[str]):
+    """
+    根据代理地址构造 httpx Client，用于 OpenAI / DashScope 等 HTTP 客户端注入。
+
+    内网代理通常使用自签名或无证书，统一关闭 SSL 校验（verify=False）。
+    仅对需要外网访问的 provider 使用，不影响本地服务（如 Ollama）。
+
+    Args:
+        proxy: HTTP 代理地址（如 http://172.16.10.5:7890），为空或 None 时返回 None。
+
+    Returns:
+        httpx.Client | None: 已配置代理的 Client 实例；未配置代理时返回 None，
+            由 SDK 使用默认 Client。
+    """
+    if not proxy:
+        return None
+    import httpx
+    return httpx.Client(proxy=proxy, verify=False)
 
 
 def register_provider(name: str):
@@ -59,26 +79,34 @@ def _build_openai(config) -> BaseChatModel:
     适用于 OpenAI 官方以及所有兼容 OpenAI 接口的服务
     （DashScope compatible-mode、DeepSeek、Moonshot 等）。
 
+    当 LLMConfig.proxy 配置代理地址时，构造 httpx Client 注入 ChatOpenAI，
+    仅影响该模型实例，不波及其他 HTTP 请求。
+
     Args:
-        config: LLMConfig 实例。
+        config: LLMConfig 实例，proxy 字段用于配置外网代理。
 
     Returns:
         BaseChatModel: ChatOpenAI 实例。
     """
     from langchain_openai import ChatOpenAI
 
-    return ChatOpenAI(
-        model=config.model,
-        api_key=config.api_key,
-        base_url=config.base_url,
-        streaming=config.streaming,
-        temperature=config.temperature,
-        max_tokens=config.max_tokens,
-        reasoning=config.reasoning,
-        stream_options=config.stream_options,
-        extra_body=config.extra_body,
-        model_kwargs=config.model_kwargs,
-    )
+    kwargs = {
+        "model": config.model,
+        "api_key": config.api_key,
+        "base_url": config.base_url,
+        "streaming": config.streaming,
+        "temperature": config.temperature,
+        "max_tokens": config.max_tokens,
+        "reasoning": config.reasoning,
+        "stream_options": config.stream_options,
+        "extra_body": config.extra_body,
+        "model_kwargs": config.model_kwargs,
+    }
+    # 从 LLMConfig.proxy 读取代理，配置时构造 httpx Client 注入 ChatOpenAI
+    # http_client = build_http_client(getattr(config, "proxy", None))
+    # if http_client is not None:
+    #     kwargs["http_client"] = http_client
+    return ChatOpenAI(**kwargs)
 
 
 @register_provider("dashscope")
@@ -169,7 +197,7 @@ def build_chat_model(config) -> BaseChatModel:
     根据 LLMConfig.provider 分发到对应的 builder 创建模型实例。
 
     Args:
-        config: LLMConfig 实例。
+        config: LLMConfig 实例，proxy 字段由各 builder 自行读取。
 
     Returns:
         BaseChatModel: 已实例化的聊天模型。
@@ -192,7 +220,7 @@ def create_llm_instance(llm_config):
     根据 LLMConfig 创建单个 LLM 实例（按 provider 路由）。
 
     Args:
-        llm_config: LLMConfig 对象。
+        llm_config: LLMConfig 对象，proxy 字段由各 provider 自行处理。
 
     Returns:
         BaseChatModel: 配置好的模型实例。
@@ -205,7 +233,7 @@ def create_llm_with_tools(llm_config, mcp_tools, extra_tools=None):
     根据 LLMConfig 创建已绑定工具的 LLM 实例（按 provider 路由）。
 
     Args:
-        llm_config: LLMConfig 对象。
+        llm_config: LLMConfig 对象，proxy 字段由各 provider 自行处理。
         mcp_tools: MCP 工具对象列表。
         extra_tools: 额外工具对象列表（如 RAG 检索工具），会与 mcp_tools 合并。
 

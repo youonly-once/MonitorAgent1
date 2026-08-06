@@ -2,7 +2,7 @@
 # 容器启动脚本：后台拉起 uvicorn（FastAPI），前台运行 nginx 保持容器存活
 set -e
 
-cd /app
+cd /home
 
 # 后台启动 FastAPI 后端
 # --factory 调用 app.main:create_app 工厂函数创建实例

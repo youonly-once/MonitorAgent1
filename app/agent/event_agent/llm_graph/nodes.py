@@ -12,6 +12,7 @@ llm -> END
 prompt 在入口处渲染一次写入 state["system_prompt"]，
 context_check 与 llm 均从 state 读取，避免重复渲染。
 """
+from logging import log
 
 from langchain_core.messages import (
     message_chunk_to_message,
@@ -701,16 +702,19 @@ class LlmNode:
         )
 
         accumulated = None
-        async for chunk in llm.astream(messages):
-            if accumulated is None:
-                accumulated = chunk
-            else:
-                accumulated += chunk
-            # 输出推理内容（Ollama reasoning 模式）
-            if hasattr(chunk, 'additional_kwargs') and chunk.additional_kwargs:
-                reasoning = chunk.additional_kwargs.get("reasoning_content")
-                if reasoning:
-                    writer(f"[REASONING]{reasoning}[/REASONING]")
+        try:
+            async for chunk in llm.astream(messages):
+                if accumulated is None:
+                    accumulated = chunk
+                else:
+                    accumulated += chunk
+                # 输出推理内容（Ollama reasoning 模式）
+                if hasattr(chunk, 'additional_kwargs') and chunk.additional_kwargs:
+                    reasoning = chunk.additional_kwargs.get("reasoning_content")
+                    if reasoning:
+                        writer(f"[REASONING]{reasoning}[/REASONING]")
+        except Exception as e:
+            writer(str(e))
 
         final_message: AIMessage = message_chunk_to_message(accumulated)
 

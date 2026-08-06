@@ -21,6 +21,9 @@ llms:
     extra_body: {
       "enable_thinking": true
     }
+    # HTTP 代理（仅访问外网 LLM 服务时配置；本地服务如 Ollama 无需配置）
+    # 留空或不配置则不走代理
+    proxy: http://172.20.1.4:808
 
 # 嵌入模型（DashScope，外网可访问）
 embedding:
@@ -28,6 +31,8 @@ embedding:
   model_name: qwen3.7-text-embedding
   # ⚠️ 部署前替换为真实密钥
   api_key: sk-98220bde55ee41b091cbe5ee20db520c
+  # HTTP 代理（仅访问外网 Embedding 服务时配置；本地服务如 Ollama 无需配置）
+  proxy: http://172.20.1.4:808
 
 # MCP 服务
 # 注意：容器内 127.0.0.1 指向容器自身，无法访问宿主机服务
@@ -42,13 +47,13 @@ mcp_servers:
     # ⚠️ 部署前替换为真实凭据
     login_username: shuxinsheng
     login_password: "123qweASD,."
-    enable: true
+    enable: false
     login_token_header: sx-jwt
     login_aes_key: Xis8sOSo389sjS90
 
 # LangGraph checkpoint 持久化（sqlite 文件模式）
 CHECKPOINTER_TYPE: sqlite
-SQLITE_PATH: ./app/data/checkpoints.db
+SQLITE_PATH: app/data/checkpoints.db
 
 # API 监听地址
 # 必须为 0.0.0.0 才能被同容器内 nginx 反代访问（127.0.0.1 仅本机）
@@ -57,7 +62,7 @@ API_PORT: 8000
 
 # 向量数据库（Milvus Lite 文件模式，无需独立 Milvus 服务）
 VECTOR_STORE_TYPE: milvus
-MILVUS_URI: ./app/data/rag.db
+MILVUS_URI: app/data/rag.db
 MILVUS_COLLECTION_NAME: iot_agent_docs
 
 # Retriever 检索参数
@@ -80,9 +85,9 @@ JWT_ALGORITHM: HS256
 
 # 用户库（SQLite 文件模式，与 checkpointer 共用 data/ 目录）
 AUTH_DB_TYPE: sqlite
-AUTH_DB_PATH: ./app/data/auth.db
+AUTH_DB_PATH: app/data/auth.db
 
 # 初始管理员账号（首次启动时自动创建）
 # ⚠️ 部署前修改默认密码
 INIT_ADMIN_USERNAME: admin
-INIT_ADMIN_PASSWORD: admin123
+INIT_ADMIN_PASSWORD: mima

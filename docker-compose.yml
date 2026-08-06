@@ -1,0 +1,61 @@
+# IoT Agent 容器编排配置
+# 单容器同时承载：nginx（前端静态托管 + 反代）+ uvicorn（FastAPI 后端）
+#
+# 部署策略：代码外挂运行时
+#   - 镜像仅含 Python 依赖 + nginx 二进制
+#   - 后端代码、前端 dist、nginx.conf、entrypoint.sh、data 均从宿主机挂载
+#   - 更新代码只需替换宿主机文件并 docker compose restart，无需 rebuild
+#
+# 启动：docker compose up -d --build
+# 停止：docker compose down
+# 查看日志：docker compose logs -f
+# 更新代码后重启：docker compose restart
+
+services:
+  iot-agent:
+    # 构建配置：首次或依赖变更时需 --build
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: iot-agent:latest
+
+    # 容器名
+    container_name: iot-agent
+
+    # 端口映射：宿主机 8096 → 容器 80（nginx）
+    # 外部访问 http://<服务器IP>:8096
+    ports:
+      - "8888:80"
+
+    # 数据卷挂载：代码、前端、配置、脚本外挂
+    # 宿主机目录需提前准备好对应文件，否则容器启动失败
+    volumes:
+      # 后端应用代码（对应容器内 /home/app，与 "from app.xxx" 导入路径一致）
+      - /home/lw_cm/server/iot-agent/app:/home/app
+      # 前端构建产物（需包含 dist/ 子目录，nginx root 指向 /home/frontend/dist/）
+      - /home/lw_cm/server/iot-agent/frontend:/home/frontend
+      # nginx 站点配置（单文件挂载，覆盖容器内 /etc/nginx/conf.d/default.conf）
+      - /home/lw_cm/server/iot-agent/nginx/nginx.conf:/etc/nginx/conf.d/default.conf
+      # 启动脚本（单文件挂载，宿主机文件必须为 LF 换行）
+      - /home/lw_cm/server/iot-agent/entrypoint/entrypoint.sh:/entrypoint.sh
+
+
+    # 让容器内可通过 host.docker.internal 访问宿主机服务
+    # 用于连接宿主机上的 MCP Weather 服务（127.0.0.1:8095）
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+    # 环境变量（覆盖 Dockerfile 中的 ENV）
+    # 代理配置已移至 yaml 配置文件（proxy 字段），此处仅保留环境标识
+    environment:
+      - APP_ENV=production
+      # tiktoken 缓存目录：预下载的 BPE 词表放在此目录，启动时无需联网
+      - TIKTOKEN_CACHE_DIR=/home/.tiktoken_cache
+      # 代理：容器内 requests/httpx 等库通过此代理访问外网
+      # 代理地址需与 yaml 中 LLM/embedding 的 proxy 保持一致
+      - HTTP_PROXY=http://172.20.1.4:808
+      - HTTPS_PROXY=http://172.20.1.4:808
+      - NO_PROXY=localhost,127.0.0.1,host.docker.internal
+
+    # 重启策略：异常退出或宿主机重启后自动拉起
+    restart: unless-stopped

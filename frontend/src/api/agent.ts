@@ -5,6 +5,7 @@
 import type { ToolInterruptData } from '@/types/message'
 import type { Thread } from '@/api/threads'
 import { authedFetch } from '@/api/client'
+import { apiUrl, request } from '@/api/http'
 
 const DONE_MARKER = 'data: [DONE]'
 const THREAD_CREATED_PREFIX = 'event: thread_created'
@@ -253,7 +254,7 @@ export async function streamChat(
   if (modelName) body.model_name = modelName
 
   await runSseStream({
-    url: '/agent/chat-stream',
+    url: apiUrl('/agent/chat-stream'),
     method: 'POST',
     body,
     signal,
@@ -273,7 +274,7 @@ export async function resumeChat(
   }
 
   await runSseStream({
-    url: '/agent/resume',
+    url: apiUrl('/agent/resume'),
     method: 'POST',
     body: {
       thread_id: threadId,
@@ -295,16 +296,14 @@ export interface ModelsResponse {
 }
 
 export async function stopChat(threadId: string): Promise<boolean> {
-  const resp = await authedFetch('/agent/chat-stop', {
+  const data = await request<{ success: boolean }>({
+    url: '/agent/chat-stop',
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ thread_id: threadId }),
+    data: { thread_id: threadId },
   })
-  const data = await resp.json()
   return data.success === true
 }
 
 export async function fetchAvailableModels(): Promise<ModelsResponse> {
-  const resp = await authedFetch('/agent/models')
-  return resp.json()
+  return request<ModelsResponse>({ url: '/agent/models' })
 }

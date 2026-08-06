@@ -1,4 +1,11 @@
 // 认证相关 API
+//
+// 本模块继续使用原生 fetch（不引入 axios http 实例）：
+// - 登录、刷新令牌接口本身不需要 Authorization 头
+// - 刷新接口失败时若触发 401 拦截器会形成死循环，因此刻意绕过
+// - URL 通过 apiUrl() 统一拼接（从 config.ts 导入，避免与 http.ts 形成循环依赖）
+
+import { apiUrl } from './config'
 
 export interface LoginRequest {
   username: string
@@ -21,7 +28,7 @@ export interface UserResponse {
 }
 
 export async function login(username: string, password: string): Promise<TokenResponse> {
-  const resp = await fetch('/auth/login', {
+  const resp = await fetch(apiUrl('/auth/login'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ username, password }),
@@ -34,7 +41,7 @@ export async function login(username: string, password: string): Promise<TokenRe
 }
 
 export async function refreshToken(refreshToken: string): Promise<TokenResponse> {
-  const resp = await fetch('/auth/refresh', {
+  const resp = await fetch(apiUrl('/auth/refresh'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ refresh_token: refreshToken }),
@@ -46,7 +53,7 @@ export async function refreshToken(refreshToken: string): Promise<TokenResponse>
 }
 
 export async function getCurrentUser(token: string): Promise<UserResponse> {
-  const resp = await fetch('/auth/me', {
+  const resp = await fetch(apiUrl('/auth/me'), {
     method: 'GET',
     headers: {
       'Authorization': `Bearer ${token}`,
@@ -59,7 +66,7 @@ export async function getCurrentUser(token: string): Promise<UserResponse> {
 }
 
 export async function logout(token: string): Promise<void> {
-  const resp = await fetch('/auth/logout', {
+  const resp = await fetch(apiUrl('/auth/logout'), {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${token}`,

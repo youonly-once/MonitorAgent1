@@ -71,6 +71,8 @@ class LLMConfig(BaseModel):
         stream_options: 流式选项，如 {"include_usage": True}。
         extra_body: 额外请求体参数，传递给底层 API。
         model_kwargs: 模型额外参数字典，与 reasoning/stream_options/extra_body 合并。
+        proxy: HTTP 代理地址（如 http://172.16.10.5:7890），用于访问外网 LLM 服务。
+            留空或 None 时不走代理；本地服务（如 Ollama）无需配置。
     """
     provider: str = "openai"
     model: str
@@ -86,6 +88,7 @@ class LLMConfig(BaseModel):
     stream_options: dict | None = None
     extra_body: dict | None = None
     model_kwargs: dict = {}
+    proxy: str | None = None
 
 
 class EmbeddingConfig(BaseModel):
@@ -102,12 +105,15 @@ class EmbeddingConfig(BaseModel):
         base_url: API 基础 URL，可为 None（使用默认 URL）。
         api_key: API 密钥，可为 None（Ollama 本地服务不需要）。
         model_kwargs: 模型额外参数字典。
+        proxy: HTTP 代理地址（如 http://172.16.10.5:7890），用于访问外网 Embedding 服务。
+            留空或 None 时不走代理；本地服务（如 Ollama）无需配置。
     """
     provider: str = "ollama"
     model_name: str = "qwen3-embedding:8b"
     base_url: str | None = None
     api_key: str | None = None
     model_kwargs: dict = {}
+    proxy: str | None = None
 
 
 class Settings(BaseSettings):
@@ -141,7 +147,7 @@ class Settings(BaseSettings):
     mcp_servers: dict[str, MCPServerConfig]
     # LangGraph checkpoint
     CHECKPOINTER_TYPE: str = "memory"
-    SQLITE_PATH: str = "./app/data/checkpoints.db"
+    SQLITE_PATH: str = "./data/checkpoints.db"
     # API
     API_HOST: str = "127.0.0.1"
     API_PORT: int = 8000
@@ -154,10 +160,10 @@ class Settings(BaseSettings):
     # Milvus 向量数据库
     MILVUS_HOST: str = "localhost"
     MILVUS_PORT: int = 19530
-    MILVUS_URI: str = "./app/data/rag.db"
+    MILVUS_URI: str = "./data/rag.db"
     MILVUS_COLLECTION_NAME: str = "iot_agent_docs"
     # Chroma 向量数据库
-    CHROMA_PERSIST_DIRECTORY: str = "./app/data/chroma"
+    CHROMA_PERSIST_DIRECTORY: str = "./data/chroma"
     CHROMA_COLLECTION_NAME: str = "iot_agent_docs"
     # 提示词模板
     PROMPT_TEMPLATE_DIR: str = "app/agent/prompts"
@@ -169,7 +175,7 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     # 用户库（独立于 checkpointer）
     AUTH_DB_TYPE: str = "sqlite"
-    AUTH_DB_PATH: str = "./app/data/auth.db"
+    AUTH_DB_PATH: str = "./data/auth.db"
     AUTH_DB_HOST: str = "localhost"
     AUTH_DB_PORT: int = 5432
     AUTH_DB_USER: str = "postgres"
@@ -177,7 +183,7 @@ class Settings(BaseSettings):
     AUTH_DB_NAME: str = "iot_auth"
     # 初始管理员
     INIT_ADMIN_USERNAME: str = "admin"
-    INIT_ADMIN_PASSWORD: str = "admin123"
+    INIT_ADMIN_PASSWORD: str = "12345678"
 
 def load_settings() -> Settings:
     """

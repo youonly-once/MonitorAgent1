@@ -54,14 +54,14 @@ mcp_servers:
     login_url: http://127.0.0.1:8095/login/enter
     login_username: shuxinsheng
     login_password: "123qweASD,."
-    enable: true
+    enable: false
     login_token_header: sx-jwt
     login_aes_key: Xis8sOSo389sjS90
 
 # LangGraph checkpoint： memory，sqlite，postgres:
 CHECKPOINTER_TYPE: sqlite
 
-SQLITE_PATH: ./app/data/dev.db
+SQLITE_PATH: app/data/dev.db
 
 
 # API
@@ -79,13 +79,13 @@ RETRIEVER_SCORE_THRESHOLD: 0.9
 # Milvus
 # 本地文件模式：配置 MILVUS_URI 使用 Milvus Lite（推荐开发环境）
 # 远程服务模式：注释掉 MILVUS_URI，使用 MILVUS_HOST 和 MILVUS_PORT
-MILVUS_URI: ./app/data/rag.db
+MILVUS_URI: app/data/rag.db
 MILVUS_HOST: localhost
 MILVUS_PORT: 19530
 MILVUS_COLLECTION_NAME: iot_agent_docs
 
 # Chroma
-CHROMA_PERSIST_DIRECTORY: ./app/data/chroma
+CHROMA_PERSIST_DIRECTORY: app/data/chroma
 CHROMA_COLLECTION_NAME: iot_agent_docs
 
 
@@ -109,7 +109,7 @@ JWT_ALGORITHM: HS256
 # 切换到 postgres 时：pip install asyncpg，并填写下方 PG 连接信息
 # 切换到 mysql 时：pip install aiomysql，并填写下方 MySQL 连接信息
 AUTH_DB_TYPE: sqlite
-AUTH_DB_PATH: ./app/data/auth.db
+AUTH_DB_PATH: app/data/auth.db
 AUTH_DB_HOST: localhost
 AUTH_DB_PORT: 5432
 AUTH_DB_USER: postgres

@@ -12,7 +12,10 @@
     "lint:fix": "eslint . --ext .ts,.vue --fix"
   },
   "dependencies": {
+    "@fontsource/ibm-plex-sans": "^5.1.0",
+    "@fontsource/jetbrains-mono": "^5.1.0",
     "@types/dompurify": "^3.0.5",
+    "axios": "^1.7.9",
     "clsx": "^2.1.1",
     "dompurify": "^3.4.12",
     "lucide-vue-next": "^0.511.0",

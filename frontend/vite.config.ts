@@ -5,6 +5,8 @@ import Inspector from 'unplugin-vue-dev-locator/vite'
 
 // https://vite.dev/config/
 export default defineConfig({
+  // 子路径部署：通过 https://host/iotagent/ 访问时，静态资源需带此前缀
+  base: '/iotagent/',
   build: {
     sourcemap: 'hidden',
   },
@@ -19,7 +21,7 @@ export default defineConfig({
   },
   server: {
     allowedHosts: [
-      '2328372f.r15.cpolar.top'
+      '7828e0e4.r15.cpolar.top'
     ],
       host: true,
     port: 5173,
