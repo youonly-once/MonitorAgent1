@@ -212,7 +212,7 @@ class ApproveToolNode:
         """
         # 所有工具统一走用户审批流程
         # 后续可根据工具元数据中的 risk_level 字段实现差异化审批
-        return True
+        return tool_name.endWith("risk")
     def __init__(self, prompt_engine=None):
         """
         初始化 ConfirmNode。
