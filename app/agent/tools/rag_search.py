@@ -14,7 +14,7 @@ RAG 检索工具模块。
 from langchain_core.tools import StructuredTool
 
 
-def create_rag_tool(vector_store):
+def create_rag_tool(vector_store, tool_name: str = "retrieve_weather_warning_knowledge", description: str | None = None):
     """
     创建 RAG 检索工具（闭包绑定 vector_store）。
 
@@ -24,6 +24,8 @@ def create_rag_tool(vector_store):
 
     Args:
         vector_store: LangChain VectorStore 实例，用于从向量数据库检索文档。
+        tool_name: 工具名称，需在所有工具中唯一。默认 "retrieve_weather_warning_knowledge"。
+        description: 工具描述，告诉 LLM 何时使用此工具。为 None 时使用默认描述。
 
     Returns:
         StructuredTool: 可被 LLM 绑定调用的工具实例。
@@ -81,14 +83,16 @@ def create_rag_tool(vector_store):
             )
         return loop.run_until_complete(_rag_search(query, score_threshold, k))
 
+    default_description = (
+        "根据用户的查询，从知识库中检索气象预警最相关的信息来回答问题。"
+        "当用户询问气象预警相关问题时，必须使用此工具获取知识背景。"
+    )
+
     return StructuredTool.from_function(
         func=_rag_search_sync,
         coroutine=_rag_search,
-        name="retrieve_weather_warning_knowledge",
-        description=(
-            "根据用户的查询，从知识库中检索气象预警最相关的信息来回答问题。"
-            "当用户询问气象预警相关问题时，必须使用此工具获取知识背景。"
-        ),
+        name=tool_name,
+        description=description or default_description,
     )
 
 

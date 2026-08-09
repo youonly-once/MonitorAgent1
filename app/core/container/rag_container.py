@@ -96,28 +96,35 @@ def create_embedding(settings: Settings):
         raise ValueError(f"不支持的嵌入模型提供方: {config.provider}")
 
 
-def create_milvus_store(settings: Settings, embedding):
+def _get_milvus_connection_args(settings: Settings):
     """
-    创建 Milvus 向量存储实例。
+    构建 Milvus 连接参数（本地文件模式或远程服务模式）。
 
-    支持两种连接模式：
-    1. 本地文件模式（Milvus Lite）：通过 MILVUS_URI 配置本地数据库文件路径
-    2. 远程服务模式：通过 MILVUS_HOST 和 MILVUS_PORT 连接远程 Milvus 服务
+    Args:
+        settings: 应用配置对象。
 
-    判断逻辑：
-    - 如果配置了 MILVUS_URI（非空字符串），使用本地文件模式
-    - 否则使用远程服务模式
+    Returns:
+        dict: Milvus 连接参数字典。
+    """
+    milvus_uri = getattr(settings, "MILVUS_URI", None)
+    if milvus_uri:
+        print(f"[INFO] 使用 Milvus 本地文件模式: {milvus_uri}")
+        return {"uri": milvus_uri}
+    else:
+        print(f"[INFO] 使用 Milvus 远程服务模式: {settings.MILVUS_HOST}:{settings.MILVUS_PORT}")
+        return {"host": settings.MILVUS_HOST, "port": settings.MILVUS_PORT}
 
-    注意：langchain_milvus.Milvus 类未实现 _select_relevance_score_fn 方法，
+
+def _create_milvus_with_score_class():
+    """
+    创建 MilvusWithRelevanceScore 自定义子类。
+
+    langchain_milvus.Milvus 类未实现 _select_relevance_score_fn 方法，
     导致使用 similarity_score_threshold 搜索类型时抛出 "No index params provided" 错误。
     因此创建自定义子类实现该方法，支持 L2 和 COSINE 两种距离度量的分数转换。
 
-    Args:
-        settings: 应用配置对象，包含 Milvus 连接参数。
-        embedding: Embedding 模型实例。
-
     Returns:
-        Milvus: Milvus 向量存储实例。
+        type: MilvusWithRelevanceScore 类。
     """
     from langchain_milvus import Milvus
 
@@ -168,19 +175,32 @@ def create_milvus_store(settings: Settings, embedding):
             else:
                 return l2_distance_to_score
 
-    collection_name = settings.MILVUS_COLLECTION_NAME
-    milvus_uri = getattr(settings, "MILVUS_URI", None)
+    return MilvusWithRelevanceScore
 
-    if milvus_uri:
-        connection_args = {"uri": milvus_uri}
-        print(f"[INFO] 使用 Milvus 本地文件模式: {milvus_uri}")
-    else:
-        connection_args = {
-            "host": settings.MILVUS_HOST,
-            "port": settings.MILVUS_PORT,
-        }
-        print(f"[INFO] 使用 Milvus 远程服务模式: {settings.MILVUS_HOST}:{settings.MILVUS_PORT}")
 
+def create_milvus_store(settings: Settings, embedding, collection_name: str | None = None):
+    """
+    创建单个 Milvus 向量存储实例。
+
+    支持两种连接模式：
+    1. 本地文件模式（Milvus Lite）：通过 MILVUS_URI 配置本地数据库文件路径
+    2. 远程服务模式：通过 MILVUS_HOST 和 MILVUS_PORT 连接远程 Milvus 服务
+
+    Args:
+        settings: 应用配置对象，包含 Milvus 连接参数。
+        embedding: Embedding 模型实例。
+        collection_name: 集合名称。为 None 时使用 settings.MILVUS_COLLECTION_NAME 的第一个集合。
+
+    Returns:
+        Milvus: Milvus 向量存储实例。
+    """
+    MilvusWithRelevanceScore = _create_milvus_with_score_class()
+    connection_args = _get_milvus_connection_args(settings)
+
+    if collection_name is None:
+        collection_name = settings.get_milvus_collection_names()[0]
+
+    print(f"[INFO] 创建 Milvus collection: {collection_name}")
     vector_store = MilvusWithRelevanceScore(
         embedding_function=embedding,
         connection_args=connection_args,
@@ -188,6 +208,28 @@ def create_milvus_store(settings: Settings, embedding):
         index_params={"index_type": "FLAT", "metric_type": "L2"},
     )
     return vector_store
+
+
+def create_milvus_stores(settings: Settings, embedding) -> dict:
+    """
+    为所有配置的 Milvus collection 创建向量存储实例。
+
+    MILVUS_COLLECTION_NAME 支持逗号分隔多个集合名称，
+    每个集合独立创建一个 Milvus 向量存储实例。
+
+    Args:
+        settings: 应用配置对象。
+        embedding: Embedding 模型实例。
+
+    Returns:
+        dict[str, Milvus]: 集合名称到向量存储实例的映射。
+    """
+    collection_names = settings.get_milvus_collection_names()
+    stores = {}
+    for name in collection_names:
+        stores[name] = create_milvus_store(settings, embedding, name)
+    print(f"[INFO] 共创建 {len(stores)} 个 Milvus collection: {list(stores.keys())}")
+    return stores
 
 
 def create_chroma_store(settings: Settings, embedding):
@@ -251,10 +293,11 @@ class RagContainer(containers.DeclarativeContainer):
     Attributes:
         settings: 外部注入的配置依赖。
         embedding: DashScope Embedding 单例。
-        milvus_store: Milvus 向量存储单例。
+        milvus_stores: 所有 Milvus collection 的向量存储字典（集合名 → 实例）。
+        milvus_store: 首个 Milvus collection 的向量存储（向后兼容）。
         chroma_store: Chroma 向量存储单例。
         vector_store: 根据 VECTOR_STORE_TYPE 动态选择的向量存储单例。
-        retriever: LangChain Retriever 单例。
+        retriever: LangChain Retriever 单例（基于首个 collection）。
     """
 
     settings = providers.Dependency(instance_of=Settings)
@@ -264,10 +307,17 @@ class RagContainer(containers.DeclarativeContainer):
         settings=settings,
     )
 
-    milvus_store = providers.Singleton(
-        create_milvus_store,
+    # 为所有 Milvus collection 创建向量存储字典
+    milvus_stores = providers.Singleton(
+        create_milvus_stores,
         settings=settings,
         embedding=embedding,
+    )
+
+    # 向后兼容：首个 collection 的向量存储
+    milvus_store = providers.Singleton(
+        lambda milvus_stores: list(milvus_stores.values())[0] if milvus_stores else None,
+        milvus_stores=milvus_stores,
     )
 
     chroma_store = providers.Singleton(

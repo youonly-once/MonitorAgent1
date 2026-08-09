@@ -69,7 +69,7 @@ _tools_for_llm.extend(_local_tools)
 from app.core.container.rag_container import (
     create_chroma_store,
     create_embedding,
-    create_milvus_store,
+    create_milvus_stores,
     create_retriever,
 )
 from app.agent.tools.rag_search import create_rag_tool
@@ -77,14 +77,24 @@ from app.agent.tools.rag_search import create_rag_tool
 _embedding = create_embedding(settings)
 _vs_type = settings.VECTOR_STORE_TYPE
 if _vs_type == "milvus":
-    _vector_store = create_milvus_store(settings, _embedding)
+    _milvus_stores = create_milvus_stores(settings, _embedding)
+    _vector_store = list(_milvus_stores.values())[0] if _milvus_stores else None
+    _rag_tools = []
+    for _name, _store in _milvus_stores.items():
+        _safe_name = _name.replace("-", "_").replace(".", "_")
+        _tool = create_rag_tool(
+            _store,
+            tool_name=f"retrieve_knowledge_from_{_safe_name}",
+            description=f"从知识库 '{_name}' 中检索相关信息来回答用户问题。当用户询问与 {_name} 相关的话题时，使用此工具获取知识背景。",
+        )
+        _rag_tools.append(_tool)
 elif _vs_type == "chroma":
     _vector_store = create_chroma_store(settings, _embedding)
+    _rag_tools = [create_rag_tool(_vector_store)] if _vector_store else []
 else:
     raise ValueError(f"不支持的向量数据库类型: {_vs_type}")
 
-_retriever = create_retriever(settings, _vector_store)
-_rag_tools = [create_rag_tool(_vector_store)] if _vector_store else []
+_retriever = create_retriever(settings, _vector_store) if _vector_store else None
 
 # 全部工具（MCP + 本地 + RAG），传给 ToolExecutorNode 执行
 _all_tools = list(_tools_for_llm)

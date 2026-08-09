@@ -43,7 +43,7 @@ from app.core.container.mcp_container import create_mcp_client, initialize_mcp_a
 from app.core.container.rag_container import (
     create_chroma_store,
     create_embedding,
-    create_milvus_store,
+    create_milvus_stores,
 )
 from app.core.llm.llm_factory import build_chat_model
 from app.db.checkpointer import create_checkpointer
@@ -188,26 +188,36 @@ def _collect_rag_tool(settings) -> list:
     """
     创建 RAG 检索工具。
 
-    根据 VECTOR_STORE_TYPE 动态选择 Milvus 或 Chroma 向量库，
-    并通过 create_rag_tool 闭包绑定 vector_store 生成 LangChain 工具。
+    根据 VECTOR_STORE_TYPE 动态选择 Milvus 或 Chroma 向量库。
+    当 MILVUS_COLLECTION_NAME 配置多个集合时，每个集合创建独立的 RAG 工具。
 
     Args:
         settings: 应用配置对象，包含向量库连接参数。
 
     Returns:
-        list: 含单个 RAG 工具的列表；初始化失败或无向量库时返回空列表。
+        list: RAG 工具列表；初始化失败或无向量库时返回空列表。
     """
     try:
         embedding = create_embedding(settings)
         vs_type = getattr(settings, "VECTOR_STORE_TYPE", "milvus").lower()
         if vs_type == "milvus":
-            vector_store = create_milvus_store(settings, embedding)
+            milvus_stores = create_milvus_stores(settings, embedding)
+            tools = []
+            for name, store in milvus_stores.items():
+                safe_name = name.replace("-", "_").replace(".", "_")
+                tool = create_rag_tool(
+                    store,
+                    tool_name=f"retrieve_knowledge_from_{safe_name}",
+                    description=f"从知识库 '{name}' 中检索相关信息来回答用户问题。当用户询问与 {name} 相关的话题时，使用此工具获取知识背景。",
+                )
+                tools.append(tool)
+            return tools
         elif vs_type == "chroma":
             vector_store = create_chroma_store(settings, embedding)
+            return [create_rag_tool(vector_store)] if vector_store else []
         else:
             print(f"[警告] 不支持的向量数据库类型: {vs_type}，跳过 RAG 工具")
             return []
-        return [create_rag_tool(vector_store)] if vector_store else []
     except Exception as e:
         print(f"[警告] RAG 工具初始化失败，跳过：{e}")
         return []

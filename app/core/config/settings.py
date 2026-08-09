@@ -162,6 +162,18 @@ class Settings(BaseSettings):
     MILVUS_PORT: int = 19530
     MILVUS_URI: str = "./data/rag.db"
     MILVUS_COLLECTION_NAME: str = "iot_agent_docs"
+
+    def get_milvus_collection_names(self) -> list[str]:
+        """
+        解析 MILVUS_COLLECTION_NAME 配置，返回集合名称列表。
+
+        支持逗号分隔多个集合名称，例如 "docs,knowledge,faq"。
+        单集合（默认）时返回仅含一个元素的列表，保持向后兼容。
+
+        Returns:
+            list[str]: 集合名称列表，已去除空格和空字符串。
+        """
+        return [name.strip() for name in self.MILVUS_COLLECTION_NAME.split(",") if name.strip()]
     # Chroma 向量数据库
     CHROMA_PERSIST_DIRECTORY: str = "./data/chroma"
     CHROMA_COLLECTION_NAME: str = "iot_agent_docs"

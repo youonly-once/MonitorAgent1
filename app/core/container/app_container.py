@@ -46,6 +46,36 @@ def _assemble_all_tools(mcp_tools, rag_tools):
     return all_tools
 
 
+def _create_rag_tools(milvus_stores, vector_store) -> list:
+    """
+    为每个 Milvus collection 创建独立的 RAG 工具。
+
+    当 MILVUS_COLLECTION_NAME 配置多个集合时，每个集合生成一个独立的工具，
+    工具名称格式为 retrieve_knowledge_from_{collection_name}，
+    描述中包含集合名称以便 LLM 区分。
+
+    Args:
+        milvus_stores: Milvus 向量存储字典（集合名 → 实例）。
+        vector_store: 当前选中的向量存储（用于 chroma 或单集合模式）。
+
+    Returns:
+        list: RAG 工具列表。
+    """
+    tools = []
+    if milvus_stores:
+        for name, store in milvus_stores.items():
+            safe_name = name.replace("-", "_").replace(".", "_")
+            tool = create_rag_tool(
+                store,
+                tool_name=f"retrieve_knowledge_from_{safe_name}",
+                description=f"从知识库 '{name}' 中检索相关信息来回答用户问题。当用户询问与 {name} 相关的话题时，使用此工具获取知识背景。",
+            )
+            tools.append(tool)
+    elif vector_store:
+        tools.append(create_rag_tool(vector_store))
+    return tools
+
+
 class AppContainer(containers.DeclarativeContainer):
     """
     应用根容器，聚合所有业务子容器。
@@ -84,9 +114,10 @@ class AppContainer(containers.DeclarativeContainer):
         settings=config_container.settings,
     )
 
-    # 创建 RAG 工具（闭包绑定 vector_store，工具方法内支持 LLM 动态传参 k/score_threshold）
+    # 创建 RAG 工具：为每个 Milvus collection 创建独立工具
     rag_tools = providers.Factory(
-        lambda vector_store: [create_rag_tool(vector_store)] if vector_store else [],
+        _create_rag_tools,
+        milvus_stores=rag_container.milvus_stores,
         vector_store=rag_container.vector_store,
     )
 

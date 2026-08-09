@@ -303,7 +303,7 @@ def load_documents(doc_paths: List[str]) -> List:
     return split_documents
 
 
-def create_milvus_store(settings, embedding, recreate: bool = False):
+def create_milvus_store(settings, embedding, recreate: bool = False, collection_name: str | None = None):
     """
     创建 Milvus 向量存储。
 
@@ -315,13 +315,15 @@ def create_milvus_store(settings, embedding, recreate: bool = False):
         settings: 配置对象
         embedding: 嵌入模型
         recreate: 是否重建集合（删除现有数据）
+        collection_name: 集合名称。为 None 时使用第一个配置的集合。
 
     Returns:
         Milvus: Milvus 向量存储实例
     """
     from langchain_milvus import Milvus
 
-    collection_name = settings.MILVUS_COLLECTION_NAME
+    if collection_name is None:
+        collection_name = settings.get_milvus_collection_names()[0]
     milvus_uri = getattr(settings, "MILVUS_URI", None)
 
     if milvus_uri:
@@ -459,6 +461,11 @@ def main():
         help="是否重建集合（删除现有数据后重新导入）"
     )
     parser.add_argument(
+        "--collection",
+        default=None,
+        help="目标集合名称（MILVUS_COLLECTION_NAME 配置中的某个集合）。默认为第一个配置的集合。"
+    )
+    parser.add_argument(
         "--test",
         action="store_true",
         help="是否执行测试检索"
@@ -474,14 +481,21 @@ def main():
     print("[INFO] 加载配置...")
     settings = load_settings()
 
+    collection_names = settings.get_milvus_collection_names()
     print(f"[INFO] 嵌入模型: {settings.embedding.provider} - {settings.embedding.model_name}")
-    print(f"[INFO] Milvus 集合: {settings.MILVUS_COLLECTION_NAME}")
+    print(f"[INFO] 已配置 Milvus 集合: {collection_names}")
+
+    # 确定目标集合
+    target_collection = args.collection or collection_names[0]
+    if target_collection not in collection_names:
+        print(f"[警告] 集合 '{target_collection}' 未在 MILVUS_COLLECTION_NAME 中配置，可用集合: {collection_names}")
+    print(f"[INFO] 目标集合: {target_collection}")
 
     print("[INFO] 创建嵌入模型...")
     embedding = create_embedding(settings)
 
     print("[INFO] 创建 Milvus 向量存储...")
-    vector_store = create_milvus_store(settings, embedding, args.recreate)
+    vector_store = create_milvus_store(settings, embedding, args.recreate, target_collection)
 
     print("[INFO] 加载文档...")
     documents = load_documents(args.docs)
