@@ -358,8 +358,8 @@ async function handleResume(approvedIndices: number[]) {
         </transition>
       </div>
 
-      <!-- Custom 模式开关（仅管理员可见） -->
-      <div v-if="isAdmin" class="flex items-center gap-2 font-mono text-xs">
+      <!-- Custom 模式开关 -->
+      <div class="flex items-center gap-2 font-mono text-xs">
         <span class="text-console-muted">CUSTOM</span>
         <button
           type="button"

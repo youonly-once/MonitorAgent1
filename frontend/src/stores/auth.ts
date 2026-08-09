@@ -30,17 +30,14 @@ const state = reactive<AuthState>({
   loading: false,
   customMode: (() => {
     const stored = localStorage.getItem(CUSTOM_MODE_KEY)
-    if (stored !== null) return stored === 'true'
-    const raw = localStorage.getItem(USER_KEY)
-    if (raw) {
-      try {
-        const user: UserResponse = JSON.parse(raw)
-        return user.role === 'admin'
-      } catch {
-        return false
-      }
+    // CUSTOM_MODE_VERSION: 每次修改默认值时递增，自动清理旧存储
+    const VERSION_KEY = 'iot_agent_custom_mode_version'
+    if (stored !== null && localStorage.getItem(VERSION_KEY) === '2') {
+      return stored === 'true'
     }
-    return false
+    localStorage.setItem(VERSION_KEY, '2')
+    localStorage.setItem(CUSTOM_MODE_KEY, 'true')
+    return true
   })(),
 })
 
@@ -87,10 +84,10 @@ export async function login(username: string, password: string) {
     // 获取用户信息
     const user = await getCurrentUser(res.access_token)
     state.user = user
-    // 根据角色设置 customMode 默认值（localStorage 无存储时）
+    // 登录成功后，如果 localStorage 没有存储过 customMode，默认开启
     const stored = localStorage.getItem(CUSTOM_MODE_KEY)
     if (stored === null) {
-      state.customMode = user.role === 'admin'
+      state.customMode = true
     }
     return res
   } finally {
@@ -137,10 +134,6 @@ export async function getAccessToken(): Promise<string> {
 
 /** 切换 customMode */
 export function toggleCustomMode(): boolean {
-  if (!state.user || state.user.role !== 'admin') {
-    state.customMode = false
-    return false
-  }
   state.customMode = !state.customMode
   return state.customMode
 }
