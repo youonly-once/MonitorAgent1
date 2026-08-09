@@ -28,6 +28,8 @@ prompt -> context_check -> [compress_router] -> compact_node(循环) / llm -> EN
 - 默认模型作为回退选项
 """
 
+import logging
+
 from langgraph.constants import START, END
 from langgraph.graph import StateGraph
 
@@ -44,6 +46,8 @@ from .router import (
     create_tool_decision_router,
 )
 from .state import EventState
+
+logger = logging.getLogger(__name__)
 
 
 def create_event_graph(
@@ -70,6 +74,11 @@ def create_event_graph(
     Returns:
         CompiledStateGraph: 编译后的可执行状态图。
     """
+    logger.info(
+        "开始构建 Event 图: tools=%d, use_rag_node=%s, models=%d",
+        len(mcp_tools), use_rag_node, len(llms),
+    )
+
     builder = StateGraph(EventState)
 
     # 主图节点
@@ -83,12 +92,14 @@ def create_event_graph(
         llms=llms,
         settings=settings,
     )
+    logger.info("LLM 子图创建完成")
 
     # 注册所有节点
     builder.add_node(RetrieverNode.NAME, retrieval_node)
     builder.add_node(LLM_SUBGRAPH_NAME, llm_subgraph)
     builder.add_node(ApproveToolNode.NAME, confirm_node)
     builder.add_node(ToolExecutorNode.NAME, executor_node)
+    logger.info("主图节点注册完成")
 
     tool_approve_router = create_tool_approval_router(prompt_engine)
     tool_decision_router = create_tool_decision_router(prompt_engine)
@@ -97,9 +108,11 @@ def create_event_graph(
         # 节点模式：先检索再进入 LLM
         builder.add_edge(START, RetrieverNode.NAME)
         builder.add_edge(RetrieverNode.NAME, LLM_SUBGRAPH_NAME)
+        logger.info("图边配置: START -> %s -> %s (RAG 节点模式)", RetrieverNode.NAME, LLM_SUBGRAPH_NAME)
     else:
         # 工具模式（默认）：LLM 自主决定是否调用检索工具
         builder.add_edge(START, LLM_SUBGRAPH_NAME)
+        logger.info("图边配置: START -> %s (工具模式)", LLM_SUBGRAPH_NAME)
 
     # LLM 子图输出后，根据是否有 tool_calls 决定走向
     builder.add_conditional_edges(
@@ -123,7 +136,9 @@ def create_event_graph(
 
     # 工具执行完成后回到 LLM 子图
     builder.add_edge(ToolExecutorNode.NAME, LLM_SUBGRAPH_NAME)
+    logger.info("图边配置完成")
 
     builder_compile = builder.compile(checkpointer=checkpointer)
     display_graph(builder_compile, "graph.png")
+    logger.info("Event 图编译完成")
     return builder_compile

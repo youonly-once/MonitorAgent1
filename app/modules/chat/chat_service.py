@@ -39,7 +39,7 @@ class ChatService:
         self.graph = graph
         self.thread_service = thread_service
         self.task_manager = task_manager
-    async def chat_resume(self, user_id: str, msg: dict, thread_id: str, model_name: str | None = None):
+    async def chat_resume(self, user_id: str, msg: dict, thread_id: str, model_name: str | None = None, custom_mode: bool = False):
         """
         以 SSE 流式方式执行对话（基于 astream 多模式流）。
 
@@ -60,27 +60,29 @@ class ChatService:
             thread_id: 可选的会话 ID。前端切换历史会话时传入；
                 新建会话场景下传 None，由本方法生成。
             model_name: 可选的模型名称，指定使用哪个 LLM 模型。
+            custom_mode: 是否启用 custom 模式，显示工具执行中间状态。
 
         Returns:
             StreamingResponse: SSE 流式响应。
         """
+        logger.info("恢复对话: user_id=%s, thread_id=%s, custom_mode=%s", user_id, thread_id, custom_mode)
         config = {
             "configurable": {
                 "thread_id": thread_id
             }
         }
-        # 使用 astream 方法同时捕获 messages 和 custom 模式
-        # subgraphs=True 确保能捕获子图内部节点的 writer 输出
+        # 根据 custom_mode 决定是否订阅 custom 流模式
+        stream_mode = ["messages", "custom"] if custom_mode else ["messages"]
         stream = self.graph.astream(
             Command(resume=msg),
-            stream_mode=["messages", "custom"],
+            stream_mode=stream_mode,
             subgraphs=True,
             config=config)
 
         return await self.astream_output(stream, thread_id, user_id, None, False)
 
 
-    async def chat_astream(self, user_id: str, msg: str, thread_id: str = None, model_name: str | None = None):
+    async def chat_astream(self, user_id: str, msg: str, thread_id: str = None, model_name: str | None = None, custom_mode: bool = False):
         """
         以 SSE 流式方式执行对话（基于 astream 多模式流）。
 
@@ -101,25 +103,29 @@ class ChatService:
             thread_id: 可选的会话 ID。前端切换历史会话时传入；
                 新建会话场景下传 None，由本方法生成。
             model_name: 可选的模型名称，指定使用哪个 LLM 模型。
+            custom_mode: 是否启用 custom 模式，显示工具执行中间状态。
 
         Returns:
             StreamingResponse: SSE 流式响应。
         """
+        logger.info("开始对话: user_id=%s, thread_id=%s, custom_mode=%s, msg_len=%d",
+                     user_id, thread_id, custom_mode, len(msg))
         is_new_thread = not thread_id
         if is_new_thread:
             thread_id = str(uuid.uuid4())
+            logger.info("创建新会话: thread_id=%s", thread_id)
 
         config = {"configurable": {"thread_id": thread_id}}
         input_state = {"messages": [HumanMessage(content=msg)]}
         if model_name:
             input_state["model_name"] = model_name
 
-        # 使用 astream 方法同时捕获 messages 和 custom 模式
-        # subgraphs=True 确保能捕获子图内部节点的 writer 输出
+        # 根据 custom_mode 决定是否订阅 custom 流模式
+        stream_mode = ["messages", "custom"] if custom_mode else ["messages"]
         stream = self.graph.astream(
             input_state,
             config=config,
-            stream_mode=["messages", "custom"], subgraphs=True
+            stream_mode=stream_mode, subgraphs=True
         )
         return await self.astream_output(stream, thread_id, user_id, msg, is_new_thread)
 
@@ -135,10 +141,11 @@ class ChatService:
         """
         将 LangGraph 的多模式 astream 异步迭代器包装为 FastAPI StreamingResponse。
 
-        同时处理两类流模式：
+        处理两类流模式：
         - messages: LLM 流式输出的文本内容（token 级）；
         - custom: 节点通过 get_stream_writer 推送的中间状态信息
           （如"正在执行工具"、错误信息等）。
+          custom 流是否存在由上游 stream_mode 参数决定，此处直接透传。
 
         流结束后检查 state.interrupts，若存在中断则 yield 中断信息。
 
@@ -148,7 +155,7 @@ class ChatService:
         - 结束标记：`data: [DONE]\\n\\n`。
 
         Args:
-            stream: LangGraph astream 返回的异步流（stream_mode=["messages", "custom"]）。
+            stream: LangGraph astream 返回的异步流。
             thread_id: 线程 ID，用于流结束后检查中断状态。
             user_id: 当前用户 ID（惰性创建 thread 时使用）。
             first_msg: 首条用户消息（用于生成会话标题）。
@@ -191,6 +198,7 @@ class ChatService:
                             yield chunk.content
                     elif mode == "custom":
                         # custom 模式: data 为 writer 推送的中间消息
+                        # 源头已根据 custom_mode 决定是否订阅该流，此处直接透传
                         if data:
                             yield str(data)
 
@@ -234,10 +242,13 @@ class ChatService:
                         yield f"event: thread_created\ndata: {payload}\n\n"
 
                 yield "data: [DONE]\n\n"
+                logger.info("对话完成: thread_id=%s, user_id=%s", thread_id, user_id)
             except asyncio.CancelledError as e:
+                logger.warning("对话被用户取消: thread_id=%s, user_id=%s", thread_id, user_id)
                 yield '\n<span style="color:red">用户取消</span>'
                 yield "data: [DONE]\n\n"
             except Exception as e:
+                logger.exception("对话异常: thread_id=%s, user_id=%s, error=%s", thread_id, user_id, str(e))
                 yield '\n<span style="color:red">'+str(e)+'</span>'
                 yield "data: [DONE]\n\n"
             finally:

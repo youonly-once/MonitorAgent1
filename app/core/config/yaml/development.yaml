@@ -90,7 +90,7 @@ CHROMA_COLLECTION_NAME: iot_agent_docs
 
 
 # 日志
-LOG_LEVEL: DEBUG
+LOG_LEVEL: INFO
 
 # 提示词模板配置
 # 相对路径，基于 cwd（启动目录为 app/）解析

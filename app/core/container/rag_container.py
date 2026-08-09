@@ -6,9 +6,13 @@ RAG 容器模块。
 支持通过 VECTOR_STORE_TYPE 配置在 milvus / chroma 之间切换。
 """
 
+import logging
+
 from dependency_injector import containers, providers
 
 from app.core.config.settings import Settings
+
+_logger = logging.getLogger(__name__)
 
 
 def create_embedding(settings: Settings):
@@ -108,10 +112,10 @@ def _get_milvus_connection_args(settings: Settings):
     """
     milvus_uri = getattr(settings, "MILVUS_URI", None)
     if milvus_uri:
-        print(f"[INFO] 使用 Milvus 本地文件模式: {milvus_uri}")
+        _logger.info("使用 Milvus 本地文件模式: %s", milvus_uri)
         return {"uri": milvus_uri}
     else:
-        print(f"[INFO] 使用 Milvus 远程服务模式: {settings.MILVUS_HOST}:{settings.MILVUS_PORT}")
+        _logger.info("使用 Milvus 远程服务模式: %s:%d", settings.MILVUS_HOST, settings.MILVUS_PORT)
         return {"host": settings.MILVUS_HOST, "port": settings.MILVUS_PORT}
 
 
@@ -200,7 +204,7 @@ def create_milvus_store(settings: Settings, embedding, collection_name: str | No
     if collection_name is None:
         collection_name = settings.get_milvus_collection_names()[0]
 
-    print(f"[INFO] 创建 Milvus collection: {collection_name}")
+    _logger.info("创建 Milvus collection: %s", collection_name)
     vector_store = MilvusWithRelevanceScore(
         embedding_function=embedding,
         connection_args=connection_args,
@@ -228,7 +232,7 @@ def create_milvus_stores(settings: Settings, embedding) -> dict:
     stores = {}
     for name in collection_names:
         stores[name] = create_milvus_store(settings, embedding, name)
-    print(f"[INFO] 共创建 {len(stores)} 个 Milvus collection: {list(stores.keys())}")
+    _logger.info("共创建 %d 个 Milvus collection: %s", len(stores), list(stores.keys()))
     return stores
 
 

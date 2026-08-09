@@ -8,6 +8,7 @@ import type { UserResponse } from '@/api/auth'
 const TOKEN_KEY = 'iot_agent_access_token'
 const REFRESH_KEY = 'iot_agent_refresh_token'
 const USER_KEY = 'iot_agent_user'
+const CUSTOM_MODE_KEY = 'iot_agent_custom_mode'
 
 interface AuthState {
   accessToken: string
@@ -15,6 +16,7 @@ interface AuthState {
   user: UserResponse | null
   isAuthenticated: boolean
   loading: boolean
+  customMode: boolean
 }
 
 const state = reactive<AuthState>({
@@ -26,6 +28,20 @@ const state = reactive<AuthState>({
   })(),
   isAuthenticated: !!localStorage.getItem(TOKEN_KEY),
   loading: false,
+  customMode: (() => {
+    const stored = localStorage.getItem(CUSTOM_MODE_KEY)
+    if (stored !== null) return stored === 'true'
+    const raw = localStorage.getItem(USER_KEY)
+    if (raw) {
+      try {
+        const user: UserResponse = JSON.parse(raw)
+        return user.role === 'admin'
+      } catch {
+        return false
+      }
+    }
+    return false
+  })(),
 })
 
 watch(
@@ -53,6 +69,13 @@ watch(
   { deep: true },
 )
 
+watch(
+  () => state.customMode,
+  (val) => {
+    localStorage.setItem(CUSTOM_MODE_KEY, String(val))
+  },
+)
+
 /** 登录 */
 export async function login(username: string, password: string) {
   state.loading = true
@@ -64,6 +87,11 @@ export async function login(username: string, password: string) {
     // 获取用户信息
     const user = await getCurrentUser(res.access_token)
     state.user = user
+    // 根据角色设置 customMode 默认值（localStorage 无存储时）
+    const stored = localStorage.getItem(CUSTOM_MODE_KEY)
+    if (stored === null) {
+      state.customMode = user.role === 'admin'
+    }
     return res
   } finally {
     state.loading = false
@@ -84,6 +112,7 @@ export async function logout() {
   state.refreshToken = ''
   state.user = null
   state.isAuthenticated = false
+  state.customMode = false
 }
 
 /** 刷新 access token */
@@ -106,6 +135,16 @@ export async function getAccessToken(): Promise<string> {
   return state.accessToken
 }
 
+/** 切换 customMode */
+export function toggleCustomMode(): boolean {
+  if (!state.user || state.user.role !== 'admin') {
+    state.customMode = false
+    return false
+  }
+  state.customMode = !state.customMode
+  return state.customMode
+}
+
 export function useAuth() {
   return {
     state,
@@ -113,5 +152,6 @@ export function useAuth() {
     logout,
     doRefreshToken,
     getAccessToken,
+    toggleCustomMode,
   }
 }

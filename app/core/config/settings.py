@@ -152,6 +152,7 @@ class Settings(BaseSettings):
     API_HOST: str = "127.0.0.1"
     API_PORT: int = 8000
     LOG_LEVEL: str = "INFO"
+    LOG_FILE_PATH: str = "./logs/app.log"
     # 向量数据库类型（milvus / chroma）
     VECTOR_STORE_TYPE: str = "milvus"
     # Retriever 检索参数

@@ -9,6 +9,7 @@ ToolExecutorNode（工具执行节点）。
 接收 state 字典，返回更新后的 state 片段。
 """
 import asyncio
+import logging
 from typing import Any
 
 from langchain_core.messages import HumanMessage, ToolMessage
@@ -18,6 +19,8 @@ from langgraph.prebuilt import ToolNode
 from langgraph.types import interrupt
 
 from app.utils.json_util import format_json
+
+logger = logging.getLogger(__name__)
 
 
 def _build_rejected_tool_messages(total_tool_calls, approved_tool_calls):
@@ -92,6 +95,8 @@ class ToolExecutorNode(ToolNode):
         name = tool_call.get("name")
         args = tool_call.get("args", {}) or {}
         tool = self.tools.get(name)
+        logger.info("工具执行: idx=%d/%d, name=%s, arg_keys=%s",
+                     idx, total_count, name, list(args.keys()) if args else [])
         writer(
             f"**[{type(self).__name__}]** ({idx}/{total_count}) "
             f"正在执行工具({name})，参数：{format_json(args) if args else '无参'}\n")
@@ -99,6 +104,7 @@ class ToolExecutorNode(ToolNode):
         try:
             # 异步调用具体的工具
             observation = await tool.ainvoke(args)
+            logger.info("工具执行完成: name=%s, result_len=%d", name, len(str(observation)))
             return ToolMessage(
                 content=str(observation),
                 tool_call_id=tool_call["id"],
@@ -106,6 +112,7 @@ class ToolExecutorNode(ToolNode):
                 args=args,
             )
         except Exception as e:
+            logger.exception("工具执行异常: name=%s, error=%s", name, str(e))
             # 工具执行异常：打 is_error 标记，便于下游或调试识别失败结果
             return ToolMessage(
                 content=f"执行失败：{e}",
@@ -143,6 +150,9 @@ class ToolExecutorNode(ToolNode):
         approval_status = state.get("approval_status", "all")
         results = []
 
+        logger.info("工具执行节点启动: approved=%d, total=%d, status=%s",
+                     len(tool_calls), len(total_tool_calls), approval_status)
+
         # 1. 为被拒绝的工具调用补充 ToolMessage（原在 router 中通过 state.extend 修改，
         #    虽然主图内 in-place 修改能生效，但统一移到节点返回值更稳健）
         rejected_msgs = _build_rejected_tool_messages(total_tool_calls, tool_calls)
@@ -158,9 +168,13 @@ class ToolExecutorNode(ToolNode):
                 async for chunk in self.streaming_tool_node(tool_calls):
                     results.append(chunk)
                     writer(f"**[{type(self).__name__}]** 工具执行完成({chunk.name})，结果： {format_json(chunk.content)}\n")
+                logger.info("工具执行完成: count=%d, tools=%s",
+                            len(results),
+                            [r.name for r in results if hasattr(r, 'name')])
             except Exception as e:
                 err = f"工具执行失败：{e}"
                 writer(f"**[{type(self).__name__}]** {err}\n")
+                logger.exception("工具执行异常: error=%s", str(e))
                 completed_ids = {r.tool_call_id for r in results if hasattr(r, "tool_call_id")}
                 for tc in tool_calls:
                     tc_id = tc.get("id")
@@ -246,6 +260,7 @@ class ApproveToolNode:
         #注意！！！中断恢复后会从这里开始执行
         writer = get_stream_writer()
         total_tool_calls = state["messages"][-1].tool_calls
+        logger.info("审批节点启动: 待审批工具=%d", len(total_tool_calls))
         writer(f"**[{type(self).__name__}]** 待确认工具调用共 {len(total_tool_calls)} 个，等待用户审批...\n")
 
         # 构造待审批工具清单（附带展示用参数文本）
@@ -264,14 +279,17 @@ class ApproveToolNode:
 
         if not pending:
             # 全部无需审批，直接放行
+            logger.info("所有工具无需审批，直接放行")
             writer(f"**[{type(self).__name__}]** 无需审批的工具，全部放行\n")
             approved_tools = list(total_tool_calls)
         else:
             # 单次 interrupt 提交全部待审批工具
+            logger.info("等待用户审批: pending_tools=%d", len(pending))
             result = interrupt({
                 "type": "tool_confirm_batch",
                 "tools": pending,
             })
+            logger.info("用户审批返回: approved_indices=%s", result.get("approved_indices", []))
             # result 预期格式：{"approved_indices": [1, 2, ...]}
             approved_set = set(result.get("approved_indices", []))
             approved_tools = []
@@ -294,6 +312,8 @@ class ApproveToolNode:
             else "all" if len(approved_tools) == len(total_tool_calls)
             else "none"
         )
+        logger.info("审批完成: approved=%d, total=%d, status=%s",
+                     len(approved_tools), len(total_tool_calls), approval_status)
         writer(f"**[{type(self).__name__}]** 审批完成：批准 {len(approved_tools)}/{len(total_tool_calls)}，approval_status={approval_status}\n")
         return {
             "approved": len(approved_tools) > 0,
@@ -350,9 +370,11 @@ class RetrieverNode:
         content = message.content
 
         writer(f"**[{type(self).__name__}]** 开始检索\n")
+        logger.info("RAG 检索开始: query_len=%d", len(content))
         results = await self.retriever.ainvoke(content)
 
         if results:
+            logger.info("RAG 检索完成: results=%d", len(results))
             context_text = "\n".join(doc.page_content for doc in results)
             writer(
                 f"**[{type(self).__name__}]** 检索到 {len(results)} 条相关文档\n"
@@ -387,6 +409,7 @@ class RetrieverNode:
             return result
         else:
             writer(f"**[{type(self).__name__}]** 未检索到相关文档\n")
+            logger.info("RAG 检索完成: 无结果")
             if self.prompt_engine:
                 try:
                     context_text = self.prompt_engine.render("rag/no_results.txt")

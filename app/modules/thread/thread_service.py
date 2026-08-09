@@ -11,6 +11,7 @@
 - ChatService 本应依赖 ThreadService（业务同源），而非跨模块依赖 AuthService
 """
 
+import logging
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
@@ -19,6 +20,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.modules.thread.thread_models import Thread
+
+logger = logging.getLogger(__name__)
 
 
 class ThreadService:
@@ -68,6 +71,7 @@ class ThreadService:
             session.add(thread)
             await session.commit()
             await session.refresh(thread)
+        logger.info("会话创建: thread_id=%s, user_id=%s, title=%s", thread.id, user_id, title[:30])
         return thread
 
     async def list_threads(self, user_id: str) -> list[Thread]:
@@ -188,7 +192,9 @@ class ThreadService:
             )
             thread = result.scalar_one_or_none()
             if not thread:
+                logger.warning("会话删除失败: thread_id=%s 不存在或无权访问", thread_id)
                 return False
             await session.delete(thread)
             await session.commit()
+            logger.info("会话删除: thread_id=%s, user_id=%s", thread_id, user_id)
             return True

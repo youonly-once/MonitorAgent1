@@ -13,7 +13,7 @@ import type { ChatMessage, ConnStatus, ToolInterruptData } from '@/types/message
 
 const route = useRoute()
 const router = useRouter()
-const { state } = useAuth()
+const { state, toggleCustomMode } = useAuth()
 const { prependThread } = useThreads()
 const { selectedModel, availableModels, loadModels } = useModelSelect()
 
@@ -29,9 +29,19 @@ const selectedModelName = computed(() => {
   return model ? model.name : selectedModel.value
 })
 
+/** 是否为管理员用户 */
+const isAdmin = computed(() => state.user?.role === 'admin')
+
+/** custom 模式当前状态（供 UI 绑定） */
+const customMode = computed(() => state.customMode)
+
 function selectModel(id: string) {
   selectedModel.value = id
   modelMenuOpen.value = false
+}
+
+function handleToggleCustomMode() {
+  toggleCustomMode()
 }
 
 // 当前会话 ID（从路由参数取）
@@ -189,6 +199,7 @@ async function handleSend(text: string) {
     abortCtrl.signal,
     threadId.value,
     selectedModel.value || undefined,
+    customMode.value,
   )
 }
 
@@ -290,6 +301,7 @@ async function handleResume(approvedIndices: number[]) {
     },
     abortCtrl.signal,
     threadId.value,
+    customMode.value,
   )
 }
 </script>
@@ -298,50 +310,70 @@ async function handleResume(approvedIndices: number[]) {
   <div class="flex h-full min-w-0 flex-col min-h-0 bg-console-bg">
     <StatusBar :status="status" />
 
-    <!-- 模型选择器：悬浮、自适应宽度、带动画下拉 -->
-    <div v-if="availableModels.length > 0" class="relative z-20 w-fit px-5 pt-3">
-      <button
-        type="button"
-        class="inline-flex items-center gap-1.5 rounded-full border border-transparent bg-console-panel/60 px-3.5 py-1.5 font-mono text-sm text-black transition hover:bg-console-panel hover:text-black focus:outline-none"
-        @click="modelMenuOpen = !modelMenuOpen"
-      >
-        <span>{{ selectedModelName }}</span>
-        <svg
-          class="h-4 w-4 text-gray-400 transition-transform duration-200"
-          :class="{ 'rotate-180': modelMenuOpen }"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          viewBox="0 0 24 24"
+    <!-- 工具栏：模型选择器 + Custom 模式开关 -->
+    <div class="flex items-center gap-4 px-5 pt-3">
+      <!-- 模型选择器：悬浮、自适应宽度、带动画下拉 -->
+      <div v-if="availableModels.length > 0" class="relative z-20 w-fit">
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 rounded-full border border-transparent bg-console-panel/60 px-3.5 py-1.5 font-mono text-sm text-black transition hover:bg-console-panel hover:text-black focus:outline-none"
+          @click="modelMenuOpen = !modelMenuOpen"
         >
-          <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
-        </svg>
-      </button>
-
-      <transition
-        enter-active-class="transition ease-out duration-150"
-        enter-from-class="opacity-0 translate-y-1 scale-95"
-        enter-to-class="opacity-100 translate-y-0 scale-100"
-        leave-active-class="transition ease-in duration-100"
-        leave-from-class="opacity-100 translate-y-0 scale-100"
-        leave-to-class="opacity-0 translate-y-1 scale-95"
-      >
-        <div
-          v-if="modelMenuOpen"
-          class="absolute left-5 top-full mt-1 w-40 origin-top-left rounded-lg border border-console-border bg-white py-1 shadow-lg"
-        >
-          <button
-            v-for="m in availableModels"
-            :key="m.id"
-            type="button"
-            class="flex w-full items-center px-3 py-2 font-mono text-sm text-black transition hover:bg-gray-50"
-            :class="{ 'bg-signal-amber/10 text-signal-amber': selectedModel === m.id }"
-            @click="selectModel(m.id)"
+          <span>{{ selectedModelName }}</span>
+          <svg
+            class="h-4 w-4 text-gray-400 transition-transform duration-200"
+            :class="{ 'rotate-180': modelMenuOpen }"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            viewBox="0 0 24 24"
           >
-            {{ m.id }}
-          </button>
-        </div>
-      </transition>
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+          </svg>
+        </button>
+
+        <transition
+          enter-active-class="transition ease-out duration-150"
+          enter-from-class="opacity-0 translate-y-1 scale-95"
+          enter-to-class="opacity-100 translate-y-0 scale-100"
+          leave-active-class="transition ease-in duration-100"
+          leave-from-class="opacity-100 translate-y-0 scale-100"
+          leave-to-class="opacity-0 translate-y-1 scale-95"
+        >
+          <div
+            v-if="modelMenuOpen"
+            class="absolute left-0 top-full mt-1 w-40 origin-top-left rounded-lg border border-console-border bg-white py-1 shadow-lg"
+          >
+            <button
+              v-for="m in availableModels"
+              :key="m.id"
+              type="button"
+              class="flex w-full items-center px-3 py-2 font-mono text-sm text-black transition hover:bg-gray-50"
+              :class="{ 'bg-signal-amber/10 text-signal-amber': selectedModel === m.id }"
+              @click="selectModel(m.id)"
+            >
+              {{ m.id }}
+            </button>
+          </div>
+        </transition>
+      </div>
+
+      <!-- Custom 模式开关（仅管理员可见） -->
+      <div v-if="isAdmin" class="flex items-center gap-2 font-mono text-xs">
+        <span class="text-console-muted">CUSTOM</span>
+        <button
+          type="button"
+          class="relative inline-flex h-5 w-9 items-center rounded-full transition-colors"
+          :class="customMode ? 'bg-signal-amber' : 'bg-gray-300'"
+          @click="handleToggleCustomMode"
+          :title="customMode ? 'Custom 模式已开启' : 'Custom 模式已关闭'"
+        >
+          <span
+            class="inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform"
+            :class="customMode ? 'translate-x-4.5' : 'translate-x-0.5'"
+          />
+        </button>
+      </div>
     </div>
 
     <MessageList

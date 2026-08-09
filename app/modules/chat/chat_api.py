@@ -11,6 +11,8 @@ Chat 相关 API 路由模块。
 业务请求类只需继承 BaseRequest 即可自动获得通用字段注入。
 """
 
+import logging
+
 from dependency_injector.wiring import inject, Provide
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -26,6 +28,27 @@ router = APIRouter(
     prefix="/agent",
     tags=["Agent"],
 )
+
+logger = logging.getLogger(__name__)
+
+
+def _resolve_custom_mode(requested: bool, user: User) -> bool:
+    """
+    根据用户权限解析 custom_mode 参数。
+
+    仅管理员可以启用 custom_mode，普通用户即使传 True 也会被忽略。
+
+    Args:
+        requested: 请求中传入的 custom_mode 值。
+        user: 当前登录用户。
+
+    Returns:
+        bool: 实际生效的 custom_mode 值。
+    """
+    if requested and user.role != "admin":
+        logger.warning("用户 %s (role=%s) 尝试启用 custom_mode，已忽略", user.username, user.role)
+        return False
+    return requested
 
 
 @router.post("/chat-stream")
@@ -50,6 +73,7 @@ async def chat_stream(
 
     Args:
         req: ChatRequest 请求体，已自动注入 current_user。
+        current_user: 当前登录用户（权限校验用）。
         chat_service: ChatService 实例。
         thread_service: ThreadService 实例（用于 thread_id 属主校验）。
 
@@ -60,11 +84,17 @@ async def chat_stream(
         thread = await thread_service.get_thread(req.thread_id, current_user.id)
         if not thread:
             raise HTTPException(status_code=403, detail="无权访问该会话或会话不存在")
+
+    effective_custom_mode = _resolve_custom_mode(req.custom_mode, current_user)
+    logger.info("用户 %s 发起对话: thread_id=%s, custom_mode=%s (requested=%s)",
+                current_user.username, req.thread_id, effective_custom_mode, req.custom_mode)
+
     return await chat_service.chat_astream(
         current_user.id,
         req.msg,
         req.thread_id,
-        req.model_name
+        req.model_name,
+        effective_custom_mode,
     )
 @router.post("/chat-stop")
 @inject
@@ -128,11 +158,16 @@ async def resume(
     if not thread:
         raise HTTPException(status_code=403, detail="无权访问该会话或会话不存在")
 
+    effective_custom_mode = _resolve_custom_mode(req.custom_mode, current_user)
+    logger.info("用户 %s 恢复对话: thread_id=%s, approved=%s, custom_mode=%s",
+                current_user.username, req.thread_id, req.approved_indices, effective_custom_mode)
+
     return await chat_service.chat_resume(
         current_user.id,
        {"approved_indices": req.approved_indices},
         req.thread_id,
-        req.model_name
+        req.model_name,
+        effective_custom_mode,
          )
 
 

@@ -17,6 +17,7 @@ RAG 工具模式说明：
 本模块仅保留 tool_approval_router / tool_decision_router 和 token 计数工具函数。
 """
 
+import logging
 from typing import Iterable
 
 from langchain_core.messages import BaseMessage
@@ -25,6 +26,8 @@ from langgraph.constants import END
 from tiktoken import get_encoding
 
 from .nodes import ApproveToolNode, ToolExecutorNode
+
+logger = logging.getLogger(__name__)
 
 # 主图中 LLM 子图的节点名称
 LLM_SUBGRAPH_NAME = "llm_subgraph"
@@ -113,12 +116,14 @@ def create_tool_approval_router(prompt_engine=None):
         message = messages[-1]
         if message.tool_calls:
             tool_names = [tc.get("name", "?") for tc in message.tool_calls]
+            logger.info("工具审批路由: tool_calls=%d, tools=%s → confirm", len(message.tool_calls), tool_names)
             writer(
                 f"**[tool_approval_router]** 检测到 {len(message.tool_calls)} 个 "
                 f"tool_calls：{tool_names} → 路由到 confirm\n"
             )
             return ApproveToolNode.NAME
 
+        logger.info("工具审批路由: 无 tool_calls → 结束流程")
         writer("**[tool_approval_router]** 无 tool_calls → 结束流程\n")
         return END
 
@@ -161,20 +166,26 @@ def create_tool_decision_router(prompt_engine=None):
         approval_status = state.get("approval_status", "none")
         tool_calls = state.get("tool_calls", [])
         total_tool_calls = state.get("total_tool_calls", []) or []
-        writer(f"**[tool_decision_router]** approval_status={approval_status}, 已批准工具数={len(tool_calls)}\n")
 
         if approval_status in ["all", "partial"] and tool_calls:
             rejected_count = len(total_tool_calls) - len(tool_calls)
+            logger.info(
+                "工具决策路由: approval=%s, approved=%d, rejected=%d → tool",
+                approval_status, len(tool_calls), rejected_count,
+            )
             writer(
-                f"**[tool_decision_router]** → 路由到 tool 执行 {len(tool_calls)} 个工具"
+                f"**[tool_decision_router]** approval_status={approval_status}, "
+                f"已批准 {len(tool_calls)} 个 → 路由到 tool"
                 + (f"（补充 {rejected_count} 个拒绝 ToolMessage）" if rejected_count > 0 else "")
                 + "\n"
             )
             return ToolExecutorNode.NAME
         elif approval_status == "none":
+            logger.info("工具决策路由: 全部拒绝 → tool (补充拒绝消息)")
             writer("**[tool_decision_router]** → 路由到 tool 补充拒绝消息（不执行工具）\n")
             return ToolExecutorNode.NAME
         else:
+            logger.info("工具决策路由: 兜底 → END")
             writer("**[tool_decision_router]** → 兜底结束流程\n")
             return END
 

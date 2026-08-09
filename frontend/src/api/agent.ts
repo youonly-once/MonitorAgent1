@@ -248,10 +248,12 @@ export async function streamChat(
   signal?: AbortSignal,
   threadId?: string,
   modelName?: string,
+  customMode?: boolean,
 ): Promise<void> {
   const body: any = { msg }
   if (threadId) body.thread_id = threadId
   if (modelName) body.model_name = modelName
+  if (customMode !== undefined) body.custom_mode = customMode
 
   await runSseStream({
     url: apiUrl('/agent/chat-stream'),
@@ -267,19 +269,23 @@ export async function resumeChat(
   cb: StreamCallbacks,
   signal?: AbortSignal,
   threadId?: string,
+  customMode?: boolean,
 ): Promise<void> {
   if (!threadId) {
     cb.onError?.(new Error('恢复流程需要 thread_id'))
     return
   }
 
+  const body: any = {
+    thread_id: threadId,
+    approved_indices: approvedIndices,
+  }
+  if (customMode !== undefined) body.custom_mode = customMode
+
   await runSseStream({
     url: apiUrl('/agent/resume'),
     method: 'POST',
-    body: {
-      thread_id: threadId,
-      approved_indices: approvedIndices,
-    },
+    body,
     signal,
     callbacks: cb,
   })
