@@ -109,11 +109,11 @@ function handleReject() {
             <div class="flex-1 min-w-0">
               <div class="mb-1 flex items-center gap-2">
                 <span class="font-mono text-[10px] text-console-muted">#{{ tool.index }}</span>
-                <code v-if="tool.description" class="truncate text-sm font-bold text-signal-amber">{{ tool.description }}</code>
-                <code v-else class="font-mono text-sm font-bold text-signal-amber truncate">{{ tool.name }}</code>
+                <code v-if="tool.name" class="truncate text-sm font-bold text-signal-amber">{{ tool.name }}</code>
+                <code v-else class="font-mono text-sm font-bold text-signal-amber truncate">{{ tool.description }}</code>
               </div>
               <div v-if="tool.description" class="mb-1">
-                <span class="font-mono text-[10px] text-console-muted">{{ tool.name }}</span>
+                <span class="font-mono text-[10px] text-console-muted">{{ tool.description }}</span>
               </div>
               <details>
                 <summary class="cursor-pointer font-mono text-[10px] tracking-wider text-console-muted hover:text-signal-cyan">
