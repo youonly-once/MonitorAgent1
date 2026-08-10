@@ -58,6 +58,7 @@ def create_event_graph(
     retriever,
     settings=None,
     use_rag_node=False,
+    rerank_service=None,
 ):
     """
     创建并编译 Event Agent 的状态图。
@@ -70,19 +71,25 @@ def create_event_graph(
         retriever: RAG 检索器实例（保留用于 RetrieverNode 备选路径）。
         settings: 全局配置对象，用于上下文压缩阈值解析（可选）。
         use_rag_node: 是否使用 RetrieverNode 节点模式（默认 False，使用工具模式）。
+        rerank_service: 重排序服务实例（可选），用于 RetrieverNode 的重排序。
 
     Returns:
         CompiledStateGraph: 编译后的可执行状态图。
     """
     logger.info(
-        "开始构建 Event 图: tools=%d, use_rag_node=%s, models=%d",
+        "开始构建 Event 图: tools=%d, use_rag_node=%s, models=%d, rerank=%s",
         len(mcp_tools), use_rag_node, len(llms),
+        rerank_service is not None,
     )
 
     builder = StateGraph(EventState)
 
     # 主图节点
-    retrieval_node = RetrieverNode(retriever=retriever, prompt_engine=prompt_engine)
+    retrieval_node = RetrieverNode(
+        retriever=retriever,
+        prompt_engine=prompt_engine,
+        rerank_service=rerank_service,
+    )
     confirm_node = ApproveToolNode(prompt_engine)
     executor_node = ToolExecutorNode(mcp_tools)
 

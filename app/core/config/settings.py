@@ -91,6 +91,39 @@ class LLMConfig(BaseModel):
     proxy: str | None = None
 
 
+class RerankConfig(BaseModel):
+    """
+    重排序（Rerank）模型配置。
+
+    重排序模型对初始检索结果进行二次打分排序，显著提升搜索精度。
+    典型流程：先通过向量检索获取 20-50 个候选文档，再通过重排序筛选 Top N。
+
+    Attributes:
+        provider: 重排序模型提供方，支持：
+            - "dashscope"：阿里云 DashScope（通过 /reranks 接口），默认。
+        model: 重排序模型名称（如 qwen3-rerank, gte-rerank-v2）。
+        api_key: API 密钥，从 DashScope 控制台获取。
+        base_url: API 基础 URL（如 https://{workspace_id}.cn-beijing.maas.aliyuncs.com/compatible-api/v1）。
+        top_n: 重排序后返回的最大文档数，None 时返回全部排序结果。
+        instruct: 排序策略指令（英文），引导模型使用不同排序策略。
+            可选值：
+            - 默认（不设置）：问答检索，侧重于找到答案
+            - "Retrieve semantically similar text."：语义相似度匹配
+            - "Given a web search query, retrieve relevant passages that answer the query."：问答检索
+        proxy: HTTP 代理地址（如 http://172.16.10.5:7890），用于访问外网服务。
+            留空或 None 时不走代理。
+        enable: 是否启用重排序功能，默认 False。
+    """
+    provider: str = "dashscope"
+    model: str = "qwen3-rerank"
+    api_key: str | None = None
+    base_url: str | None = None
+    top_n: int | None = None
+    instruct: str | None = None
+    proxy: str | None = None
+    enable: bool = False
+
+
 class EmbeddingConfig(BaseModel):
     """
     嵌入模型配置。
@@ -143,6 +176,8 @@ class Settings(BaseSettings):
     llms: dict[str, LLMConfig|str] = {}
     # 嵌入模型
     embedding: EmbeddingConfig = EmbeddingConfig()
+    # 重排序模型
+    rerank: RerankConfig = RerankConfig()
     # MCP服务
     mcp_servers: dict[str, MCPServerConfig]
     # LangGraph checkpoint

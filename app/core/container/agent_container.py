@@ -11,6 +11,8 @@ Agent 基础设施子容器模块。
 - LlmNode 根据 state["model_name"] 动态选择模型
 - ContextCompactNode 使用同一份 llms 对历史消息做摘要
 - 注入 settings，使压缩路由可以读取每模型 max_context / ratio
+支持可选的重排序服务：
+- rerank_service 传递给 RetrieverNode，启用检索后的二次打分排序
 """
 
 from dependency_injector import containers, providers
@@ -29,6 +31,7 @@ class AgentContainer(containers.DeclarativeContainer):
         prompt_engine: 外部注入的提示词模板引擎实例。
         llms: 外部注入的多模型实例字典。
         settings: 外部注入的全局配置实例，供压缩路由解析阈值。
+        rerank_service: 外部注入的重排序服务实例（可选）。
         graph: 编译后的 LangGraph 状态图单例（唯一对外暴露项）。
     """
 
@@ -38,6 +41,7 @@ class AgentContainer(containers.DeclarativeContainer):
     prompt_engine = providers.Dependency()
     llms = providers.Dependency()
     settings = providers.Dependency()
+    rerank_service = providers.Dependency()
 
     graph = providers.Singleton(
         create_event_graph,
@@ -47,4 +51,5 @@ class AgentContainer(containers.DeclarativeContainer):
         llms=llms,
         retriever=retriever,
         settings=settings,
+        rerank_service=rerank_service,
     )

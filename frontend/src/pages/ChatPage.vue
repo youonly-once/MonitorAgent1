@@ -370,7 +370,7 @@ async function handleResume(approvedIndices: number[]) {
         >
           <span
             class="inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform"
-            :class="customMode ? 'translate-x-4.5' : 'translate-x-0.5'"
+            :class="customMode ? 'translate-x-5' : 'translate-x-0.5'"
           />
         </button>
       </div>

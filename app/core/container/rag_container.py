@@ -1,9 +1,10 @@
 """
 RAG 容器模块。
 
-负责管理 Embedding 模型、向量数据库连接以及 Retriever 的生命周期。
+负责管理 Embedding 模型、向量数据库连接、Retriever 以及 Rerank 服务的生命周期。
 通过 DI 注入实现单例复用，避免每次请求重新创建连接。
 支持通过 VECTOR_STORE_TYPE 配置在 milvus / chroma 之间切换。
+支持可选的重排序（Rerank）服务，用于对检索结果进行二次打分排序。
 """
 
 import logging
@@ -290,6 +291,24 @@ def create_retriever(settings: Settings, vector_store):
     )
 
 
+def create_rerank_service(settings: Settings):
+    """
+    创建重排序（Rerank）服务实例。
+
+    当 rerank.enable 为 True 时，根据配置创建 DashScopeRerankService 实例；
+    否则返回 None，表示不启用重排序功能。
+
+    Args:
+        settings: 应用配置对象，包含 rerank 配置。
+
+    Returns:
+        DashScopeRerankService | None: 重排序服务实例，未启用时返回 None。
+    """
+    from app.core.rag.rerank_service import create_rerank_service as _create_rerank
+
+    return _create_rerank(settings.rerank)
+
+
 class RagContainer(containers.DeclarativeContainer):
     """
     RAG 子容器。
@@ -302,6 +321,7 @@ class RagContainer(containers.DeclarativeContainer):
         chroma_store: Chroma 向量存储单例。
         vector_store: 根据 VECTOR_STORE_TYPE 动态选择的向量存储单例。
         retriever: LangChain Retriever 单例（基于首个 collection）。
+        rerank_service: 重排序服务单例（可选，未启用时为 None）。
     """
 
     settings = providers.Dependency(instance_of=Settings)
@@ -342,4 +362,10 @@ class RagContainer(containers.DeclarativeContainer):
         create_retriever,
         settings=settings,
         vector_store=vector_store,
+    )
+
+    # 重排序服务（可选）
+    rerank_service = providers.Singleton(
+        create_rerank_service,
+        settings=settings,
     )

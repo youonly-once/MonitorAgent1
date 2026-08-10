@@ -46,7 +46,7 @@ def _assemble_all_tools(mcp_tools, rag_tools):
     return all_tools
 
 
-def _create_rag_tools(milvus_stores, vector_store) -> list:
+def _create_rag_tools(milvus_stores, vector_store, rerank_service=None) -> list:
     """
     为每个 Milvus collection 创建独立的 RAG 工具。
 
@@ -57,6 +57,7 @@ def _create_rag_tools(milvus_stores, vector_store) -> list:
     Args:
         milvus_stores: Milvus 向量存储字典（集合名 → 实例）。
         vector_store: 当前选中的向量存储（用于 chroma 或单集合模式）。
+        rerank_service: 重排序服务实例（可选），用于对检索结果进行二次排序。
 
     Returns:
         list: RAG 工具列表。
@@ -69,10 +70,11 @@ def _create_rag_tools(milvus_stores, vector_store) -> list:
                 store,
                 tool_name=f"retrieve_knowledge_from_{safe_name}",
                 description=f"从知识库 '{name}' 中检索相关信息来回答用户问题。当用户询问与 {name} 相关的话题时，使用此工具获取知识背景。",
+                rerank_service=rerank_service,
             )
             tools.append(tool)
     elif vector_store:
-        tools.append(create_rag_tool(vector_store))
+        tools.append(create_rag_tool(vector_store, rerank_service=rerank_service))
     return tools
 
 
@@ -119,6 +121,7 @@ class AppContainer(containers.DeclarativeContainer):
         _create_rag_tools,
         milvus_stores=rag_container.milvus_stores,
         vector_store=rag_container.vector_store,
+        rerank_service=rag_container.rerank_service,
     )
 
     # 合并所有工具（MCP + RAG）
@@ -144,6 +147,7 @@ class AppContainer(containers.DeclarativeContainer):
         prompt_engine=llm_container.prompt_engine,
         llms=llm_container.llms,
         settings=config_container.settings,
+        rerank_service=rag_container.rerank_service,
     )
 
     # ── 业务层 ────────────────────────────────────────────────

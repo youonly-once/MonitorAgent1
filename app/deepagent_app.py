@@ -46,6 +46,7 @@ from app.core.container.rag_container import (
     create_milvus_stores,
 )
 from app.core.llm.llm_factory import build_chat_model
+from app.core.rag.rerank_service import create_rerank_service as _create_rerank
 from app.db.checkpointer import create_checkpointer
 from deepagents.backends.filesystem import FilesystemBackend
 
@@ -190,6 +191,7 @@ def _collect_rag_tool(settings) -> list:
 
     根据 VECTOR_STORE_TYPE 动态选择 Milvus 或 Chroma 向量库。
     当 MILVUS_COLLECTION_NAME 配置多个集合时，每个集合创建独立的 RAG 工具。
+    支持可选的重排序（Rerank）服务。
 
     Args:
         settings: 应用配置对象，包含向量库连接参数。
@@ -199,6 +201,7 @@ def _collect_rag_tool(settings) -> list:
     """
     try:
         embedding = create_embedding(settings)
+        rerank_service = _create_rerank(settings.rerank)
         vs_type = getattr(settings, "VECTOR_STORE_TYPE", "milvus").lower()
         if vs_type == "milvus":
             milvus_stores = create_milvus_stores(settings, embedding)
@@ -209,12 +212,13 @@ def _collect_rag_tool(settings) -> list:
                     store,
                     tool_name=f"retrieve_knowledge_from_{safe_name}",
                     description=f"从知识库 '{name}' 中检索相关信息来回答用户问题。当用户询问与 {name} 相关的话题时，使用此工具获取知识背景。",
+                    rerank_service=rerank_service,
                 )
                 tools.append(tool)
             return tools
         elif vs_type == "chroma":
             vector_store = create_chroma_store(settings, embedding)
-            return [create_rag_tool(vector_store)] if vector_store else []
+            return [create_rag_tool(vector_store, rerank_service=rerank_service)] if vector_store else []
         else:
             print(f"[警告] 不支持的向量数据库类型: {vs_type}，跳过 RAG 工具")
             return []

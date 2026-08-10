@@ -45,6 +45,18 @@ embedding:
   model_name: qwen3.7-text-embedding
   api_key: sk-98220bde55ee41b091cbe5ee20db520c
 
+# 重排序模型（DashScope，可选）
+# 启用后，RAG 检索会采用 "向量检索 + 重排序" 两阶段流程，提升检索精度
+rerank:
+  enable: true  # 设为 true 启用重排序
+  provider: dashscope
+  model: qwen3-rerank
+  api_key: sk-98220bde55ee41b091cbe5ee20db520c
+  base_url: https://llm-s5hs5unsdba8f9i3.cn-beijing.maas.aliyuncs.com/compatible-api/v1
+  top_n: 5
+  # instruct: "Retrieve semantically similar text."  # 可选：自定义排序策略
+  # proxy: http://172.20.1.4:808  # 外网代理
+
 # MCP 服务
 mcp_servers:
   weather:

@@ -330,32 +330,35 @@ class RetrieverNode:
     负责从向量数据库中检索相关文档，使用提示词模板格式化为上下文文本，
     并存入 state["context"]，供后续 LLM 节点拼接到消息头部使用。
 
+    支持可选的重排序（Rerank）服务：当 rerank_service 参数不为 None 时，
+    采用 "检索 + 重排序" 两阶段流程提升检索精度。
+
     注意：当前默认使用工具模式（通过 create_rag_tool 创建 RAG 工具），
     本节点作为备选路径保留，可通过 use_rag_node=True 启用。
     """
 
     NAME = "retrieval_node"
 
-    def __init__(self, retriever, prompt_engine=None):
+    def __init__(self, retriever, prompt_engine=None, rerank_service=None):
         """
         初始化 RetrieverNode。
 
         Args:
             retriever: LangChain Retriever 实例，用于从向量数据库检索文档。
             prompt_engine: 提示词模板引擎实例。
+            rerank_service: 重排序服务实例（可选），用于对检索结果进行二次排序。
         """
         self.retriever = retriever
         self.prompt_engine = prompt_engine
+        self.rerank_service = rerank_service
 
     async def __call__(self, state):
         """
-        执行 RAG 检索。
+        执行 RAG 检索（可选重排序）。
 
         根据用户最新一条消息从向量数据库中检索相关文档，
+        当 rerank_service 启用时，先获取更多候选文档再进行重排序。
         使用提示词模板格式化为上下文文本，存入 state["context"]。
-
-        当 state 中包含 retriever_tool_calls 时，优先使用检索工具的查询参数。
-        检索结果会同时以 ToolMessage 形式追加到 messages，确保 LLM 能看到检索结果。
 
         Args:
             state: 当前图状态，需包含 messages 列表。
@@ -371,7 +374,29 @@ class RetrieverNode:
 
         writer(f"**[{type(self).__name__}]** 开始检索\n")
         logger.info("RAG 检索开始: query_len=%d", len(content))
-        results = await self.retriever.ainvoke(content)
+
+        # 启用重排序时获取更多候选文档
+        if self.rerank_service:
+            fetch_k = 20  # 重排序候选数量
+            retriever_with_rerank = self.retriever
+            if hasattr(self.retriever, 'search_kwargs'):
+                self.retriever.search_kwargs["k"] = fetch_k
+            results = await retriever_with_rerank.ainvoke(content)
+            # 还原原始 k 值
+            if hasattr(self.retriever, 'search_kwargs'):
+                self.retriever.search_kwargs["k"] = 5
+        else:
+            results = await self.retriever.ainvoke(content)
+
+        # 应用重排序
+        if results and self.rerank_service:
+            writer(f"**[{type(self).__name__}]** 初始检索 {len(results)} 条，应用重排序...\n")
+            results = await self.rerank_service.arerank_documents(
+                query=content,
+                documents=results,
+                top_n=5,
+            )
+            writer(f"**[{type(self).__name__}]** 重排序后保留 {len(results)} 条\n")
 
         if results:
             logger.info("RAG 检索完成: results=%d", len(results))

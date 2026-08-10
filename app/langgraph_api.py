@@ -74,6 +74,10 @@ from app.core.container.rag_container import (
 )
 from app.agent.tools.rag_search import create_rag_tool
 
+# 创建重排序服务
+from app.core.rag.rerank_service import create_rerank_service as _create_rerank
+_rerank_service = _create_rerank(settings.rerank)
+
 _embedding = create_embedding(settings)
 _vs_type = settings.VECTOR_STORE_TYPE
 if _vs_type == "milvus":
@@ -86,11 +90,12 @@ if _vs_type == "milvus":
             _store,
             tool_name=f"retrieve_knowledge_from_{_safe_name}",
             description=f"从知识库 '{_name}' 中检索相关信息来回答用户问题。当用户询问与 {_name} 相关的话题时，使用此工具获取知识背景。",
+            rerank_service=_rerank_service,
         )
         _rag_tools.append(_tool)
 elif _vs_type == "chroma":
     _vector_store = create_chroma_store(settings, _embedding)
-    _rag_tools = [create_rag_tool(_vector_store)] if _vector_store else []
+    _rag_tools = [create_rag_tool(_vector_store, rerank_service=_rerank_service)] if _vector_store else []
 else:
     raise ValueError(f"不支持的向量数据库类型: {_vs_type}")
 
@@ -118,4 +123,5 @@ graph = create_event_graph(
     llms=_llms,
     retriever=_retriever,
     settings=settings,
+    rerank_service=_rerank_service,
 )
