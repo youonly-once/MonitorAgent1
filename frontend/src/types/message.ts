@@ -7,6 +7,8 @@ export interface PendingTool {
   /** 工具在批次中的索引（对应后端 interrupt 中 tools 数组的 index 字段） */
   index: number
   name: string
+  /** 工具描述（中文），优先展示此字段 */
+  description?: string
   args: Record<string, any>
 }
 

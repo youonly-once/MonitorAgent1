@@ -71,23 +71,23 @@ function handleReject() {
         <div class="flex items-center gap-2">
           <span class="h-1.5 w-1.5 animate-breathe rounded-full bg-signal-warn" />
           <span class="font-mono text-[10px] tracking-[0.2em] text-signal-amber">
-            TOOL CALL · APPROVAL REQUIRED
+            工具调用 · 需要确认
           </span>
         </div>
-        <span class="font-mono text-[10px] text-console-muted">interrupt</span>
+        <span class="font-mono text-[10px] text-console-muted">已中断</span>
       </div>
 
       <!-- 全选/全不选 -->
       <div class="mb-2 flex items-center justify-between">
         <span class="font-mono text-[10px] text-console-muted">
-          {{ tools.length }} tool(s) pending
+          {{ tools.length }} 个工具待确认
         </span>
         <button
           type="button"
           class="font-mono text-[10px] tracking-wider text-signal-cyan transition hover:text-signal-cyan/80"
           @click="toggleAll"
         >
-          [ {{ allSelected ? 'DESELECT ALL' : 'SELECT ALL' }} ]
+          [ {{ allSelected ? '取消全选' : '全选' }} ]
         </button>
       </div>
 
@@ -109,11 +109,15 @@ function handleReject() {
             <div class="flex-1 min-w-0">
               <div class="mb-1 flex items-center gap-2">
                 <span class="font-mono text-[10px] text-console-muted">#{{ tool.index }}</span>
-                <code class="font-mono text-sm font-bold text-signal-amber truncate">{{ tool.name }}</code>
+                <code v-if="tool.description" class="truncate text-sm font-bold text-signal-amber">{{ tool.description }}</code>
+                <code v-else class="font-mono text-sm font-bold text-signal-amber truncate">{{ tool.name }}</code>
+              </div>
+              <div v-if="tool.description" class="mb-1">
+                <span class="font-mono text-[10px] text-console-muted">{{ tool.name }}</span>
               </div>
               <details>
                 <summary class="cursor-pointer font-mono text-[10px] tracking-wider text-console-muted hover:text-signal-cyan">
-                  [args]
+                  [参数]
                 </summary>
                 <pre class="mt-1 overflow-x-auto rounded border border-console-border bg-gray-50 p-2 font-mono text-xs text-signal-cyan">{{ prettyArgs(tool.args) }}</pre>
               </details>
@@ -130,7 +134,7 @@ function handleReject() {
           class="flex-1 border border-signal-ok/60 bg-signal-ok/10 px-3 py-1.5 font-mono text-xs tracking-wider text-signal-ok transition hover:bg-signal-ok/20 hover:shadow-[0_0_16px_rgba(22,163,74,0.25)] disabled:opacity-40"
           @click="handleApprove"
         >
-          [ APPROVE {{ selectedIndices.size > 0 ? `(${selectedIndices.size})` : '' }} ]
+          [ 确认执行 {{ selectedIndices.size > 0 ? `(${selectedIndices.size})` : '' }} ]
         </button>
         <button
           type="button"
@@ -138,7 +142,7 @@ function handleReject() {
           class="flex-1 border border-signal-err/60 bg-signal-err/10 px-3 py-1.5 font-mono text-xs tracking-wider text-signal-err transition hover:bg-signal-err/20 hover:shadow-[0_0_16px_rgba(220,38,38,0.25)] disabled:opacity-40"
           @click="handleReject"
         >
-          [ REJECT ALL ]
+          [ 全部拒绝 ]
         </button>
       </div>
     </div>

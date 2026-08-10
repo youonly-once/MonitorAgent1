@@ -90,7 +90,7 @@ def create_event_graph(
         prompt_engine=prompt_engine,
         rerank_service=rerank_service,
     )
-    confirm_node = ApproveToolNode(prompt_engine)
+    confirm_node = ApproveToolNode(prompt_engine, tools=mcp_tools)
     executor_node = ToolExecutorNode(mcp_tools)
 
     # LLM 子图：封装 context_check -> compact(循环) -> prompt -> llm

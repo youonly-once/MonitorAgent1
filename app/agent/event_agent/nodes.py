@@ -226,15 +226,17 @@ class ApproveToolNode:
         """
         # 所有工具统一走用户审批流程
         # 后续可根据工具元数据中的 risk_level 字段实现差异化审批
-        return tool_name.endswith("risk")
-    def __init__(self, prompt_engine=None):
+        return tool_name.lower().endswith("risk") or tool_name.endswith("(高风险)")
+    def __init__(self, prompt_engine=None, tools=None):
         """
         初始化 ConfirmNode。
 
         Args:
             prompt_engine: 提示词模板引擎实例。
+            tools: 工具对象列表，用于获取工具描述信息。
         """
         self.prompt_engine = prompt_engine
+        self._tool_map = {t.name: t for t in tools} if tools else {}
 
     async def __call__(self, state):
         """
@@ -269,9 +271,11 @@ class ApproveToolNode:
             # 高风险需要用户审批 TODO 不知道怎么拿工具风险信息
             if not self.parse_high_policy(tc["name"]):
                 continue
+            tool_obj = self._tool_map.get(tc["name"])
             pending.append({
                 "index": idx,
                 "name": tc["name"],
+                "description": getattr(tool_obj, "description", "") or "",
                 "args": tc.get("args", {}) or {},
                 "id": tc.get("id"),
                 "tool": tc,
