@@ -15,11 +15,11 @@ LLM 容器模块。
 """
 
 from dependency_injector import containers, providers
-
+import logging
 from app.core.llm.llm_factory import create_llm_with_tools
 from app.agent.prompts.engine import load_prompt_template_engine
 
-
+_logger = logging.getLogger(__name__)
 def create_llms_factory(settings, mcp_tools, extra_tools=None):
     """
     根据配置创建所有模型实例的工厂函数。
@@ -34,10 +34,12 @@ def create_llms_factory(settings, mcp_tools, extra_tools=None):
     """
     llms = {}
     if settings.llms:
+
         for model_key, llm_config in settings.llms.items():
             if isinstance(llm_config, str):
                 llms[model_key] = llm_config
                 continue
+            _logger.info("创建 模型: model=%s, base_url=%s", llm_config.model, llm_config.base_url)
             llms[model_key] = create_llm_with_tools(
                 llm_config=llm_config,
                 mcp_tools=mcp_tools,
