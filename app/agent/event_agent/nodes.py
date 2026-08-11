@@ -1,8 +1,8 @@
 """
 Event Agent 的图节点实现模块。
 
-包含 ConfirmNode（用户确认中断节点）、RetrieverNode（RAG 检索节点）、
-ToolExecutorNode（工具执行节点）。
+包含 GroupSelectNode（工具分组选择节点）、ApproveToolNode（用户确认中断节点）、
+RetrieverNode（RAG 检索节点）、ToolExecutorNode（工具执行节点）。
 
 注意：LlmNode 与 ContextCompactNode 已迁移至 llm_graph 子图内部，
 本模块仅保留主图所需的节点实现。所有节点均遵循 LangGraph 节点协议：
@@ -10,14 +10,16 @@ ToolExecutorNode（工具执行节点）。
 """
 import asyncio
 import logging
+import re
 from typing import Any
 
-from langchain_core.messages import HumanMessage, ToolMessage
+from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.config import get_stream_writer
 from langgraph.prebuilt import ToolNode
 from langgraph.types import interrupt
 
+from app.utils.tool_group_manager import ToolGroupManager
 from app.utils.json_util import format_json
 
 logger = logging.getLogger(__name__)
@@ -48,6 +50,42 @@ def _build_rejected_tool_messages(total_tool_calls, approved_tool_calls):
         for tc in total_tool_calls
         if tc.get("id") and tc.get("id") not in approved_ids
     ]
+
+
+# 匹配 search_available_tools 返回格式: "- 工具名 (分组: xxx): 描述"
+_SEARCH_RESULT_PATTERN = re.compile(r"- (.+?) \(分组: .+?\):")
+
+
+def _extract_searched_tool_names(tool_messages: list) -> list[str]:
+    """
+    从 ToolExecutorNode 本轮产出的 ToolMessage 中提取 search_available_tools
+    返回的工具名。
+
+    匹配 search_tools.py 中格式化的 "- 工具名 (分组: ...): 描述" 文本。
+    跳过执行失败（is_error=True）的结果。
+
+    Args:
+        tool_messages: 本轮工具执行产出的 ToolMessage 列表。
+
+    Returns:
+        list[str]: 提取到的工具名列表（去重，保持出现顺序）。
+    """
+    searched: list[str] = []
+    seen: set[str] = set()
+    for msg in tool_messages:
+        if not isinstance(msg, ToolMessage):
+            continue
+        if getattr(msg, "name", "") != "search_available_tools":
+            continue
+        if getattr(msg, "additional_kwargs", {}).get("is_error", False):
+            continue
+        content = msg.content if isinstance(msg.content, str) else str(msg.content)
+        for match in _SEARCH_RESULT_PATTERN.findall(content):
+            name = match.strip()
+            if name and name not in seen:
+                seen.add(name)
+                searched.append(name)
+    return searched
 
 
 class ToolExecutorNode(ToolNode):
@@ -142,7 +180,9 @@ class ToolExecutorNode(ToolNode):
                 approval_status 等字段。
 
         Returns:
-            dict: {"messages": [ToolMessage, ...]}，包含执行结果和拒绝补充消息。
+            dict: 包含 messages（ToolMessage 列表）以及可选的 extra_tool_names
+                （当本轮执行了 search_available_tools 时，解析其返回结果提取工具名，
+                 合并已有 extra_tool_names 写回 state，供 LlmNode 动态 bind）。
         """
         writer = get_stream_writer()
         tool_calls = state.get("tool_calls", []) or []
@@ -194,7 +234,26 @@ class ToolExecutorNode(ToolNode):
             writer("**[{type(self).__name__}]** 全部拒绝，已追加拒绝提示 HumanMessage\n")
 
         writer(f"**[{type(self).__name__}]** 工具执行阶段完成，共产生 {len(results)} 条结果\n")
-        return {"messages": results}
+
+        # 4. 解析 search_available_tools 返回结果，提取工具名写入 state["extra_tool_names"]
+        #    LlmNode 下一轮推理会读取此字段，将这些跨组工具动态加入 bind_tools 列表。
+        update = {"messages": results}
+        new_extra_names = _extract_searched_tool_names(results)
+        if new_extra_names:
+            existing = list(state.get("extra_tool_names", []) or [])
+            seen = set(existing)
+            for name in new_extra_names:
+                if name not in seen:
+                    existing.append(name)
+                    seen.add(name)
+            update["extra_tool_names"] = existing
+            logger.info("动态工具已写入 state: new=%s, total=%d", new_extra_names, len(existing))
+            writer(
+                f"**[{type(self).__name__}]** 搜索到 {len(new_extra_names)} 个跨组工具，"
+                f"已写入 extra_tool_names：{new_extra_names}\n"
+            )
+
+        return update
 
     async def __call__(self, state):
         return
@@ -327,9 +386,254 @@ class ApproveToolNode:
         }
 
 
+class GroupSelectNode:
+    """
+    工具分组选择节点。
+
+    在 LLM 推理之前执行，根据用户意图选择合适的工具分组。
+    首次对话时通过 LLM 意图分析选择分组，后续对话保留当前分组。
+
+    模型选择与 LlmNode 一致：从 state["model_name"] 读取，从 llms 字典解析。
+
+    Attributes:
+        group_manager: 工具分组管理器实例。
+        llms: 多模型实例字典，键为模型标识，值为模型实例。
+        prompt_engine: 提示词模板引擎实例。
+        settings: 全局配置对象。
+    """
+
+    NAME = "group_select"
+
+    def __init__(self, group_manager: ToolGroupManager, llms=None, prompt_engine=None, settings=None):
+        """
+        初始化 GroupSelectNode。
+
+        Args:
+            group_manager: 工具分组管理器实例。
+            llms: 多模型实例字典（可选），用于意图分析。
+                不提供时降级为关键词匹配。
+            prompt_engine: 提示词模板引擎实例，用于渲染分组选择提示词。
+            settings: 全局配置对象。
+        """
+        self.group_manager = group_manager
+        self.llms = llms or {}
+        self.prompt_engine = prompt_engine
+        self.settings = settings
+        # 构建分组摘要缓存
+        self._group_summary = group_manager.generate_group_summary() if group_manager else ""
+
+    def _get_llm(self, state):
+        """
+        从 state["model_name"] 解析模型实例。
+
+        与 LlmNode 保持一致的选择逻辑：
+        - model_name 为空时使用 default_llm
+        - model_name 存在时使用对应模型
+        - 无可用模型时返回 None（降级为关键词匹配）
+
+        Args:
+            state: 当前图状态。
+
+        Returns:
+            BaseChatModel | None: 模型实例，无可用时返回 None。
+        """
+        if not self.llms:
+            return None
+        model_name = state.get("model_name")
+        if model_name and model_name in self.llms:
+            return self.llms[model_name]
+        # 回退到默认模型
+        default_name = self.llms.get("default_llm")
+        if default_name:
+            return self.llms.get(default_name)
+        return None
+
+    async def __call__(self, state) -> dict:
+        """
+        执行分组选择。
+
+        策略：
+        1. 未启用分组路由（group_manager 为 None）：直接跳过，返回空
+        2. 首次对话（selected_groups 为空）：分析用户意图选择分组
+        3. 后续对话：保留当前分组，标记为非选择阶段
+
+        Args:
+            state: 当前图状态。
+
+        Returns:
+            dict: 包含 selected_groups 和 group_selection_phase 的状态更新。
+                未启用分组路由时返回空 dict（不修改 state）。
+        """
+        # 未启用分组路由：直接跳过
+        if self.group_manager is None:
+            return {}
+
+        writer = get_stream_writer()
+        selected_groups = state.get("selected_groups", []) or []
+
+        # 后续对话：已有分组选择，直接进入执行阶段
+        if selected_groups:
+            logger.info("分组选择: 已有激活分组 %s，跳过选择", selected_groups)
+            writer(
+                f"**[{type(self).__name__}]** 已激活分组: {selected_groups}，"
+                f"共 {len(self.group_manager.get_tools_by_groups(selected_groups))} 个工具可用\n"
+            )
+            return {
+                "group_selection_phase": False,
+            }
+
+        # 首次对话：需要选择分组
+        writer(f"**[{type(self).__name__}]** 首次对话，分析用户意图选择工具分组...\n")
+        logger.info("分组选择: 首次对话，开始分析用户意图")
+
+        # 获取用户最新消息
+        messages = state.get("messages", [])
+        user_query = ""
+        if messages:
+            last_msg = messages[-1]
+            user_query = getattr(last_msg, "content", "") or ""
+
+        # 选择分组（从 state 解析模型，与 LlmNode 一致）
+        chosen_groups = await self._select_groups(user_query, state)
+
+        if not chosen_groups:
+            # 未匹配到分组，不激活任何 MCP 分组（常驻工具始终可用）
+            chosen_groups = []
+            logger.info("分组选择: 未匹配到分组，仅使用常驻工具")
+            writer(f"\n**[{type(self).__name__}]** 未匹配到特定分组，仅使用常驻工具\n")
+
+        # 计算可用工具数：选中分组工具 + 常驻工具
+        group_tools = self.group_manager.get_tools_by_groups(chosen_groups) if chosen_groups else []
+        tools_count = len(group_tools) + len(self.group_manager.always_on_tools)
+        logger.info("分组选择完成: groups=%s, group_tools=%d, always_on=%d", chosen_groups, len(group_tools), len(self.group_manager.always_on_tools))
+        writer(
+            f"**[{type(self).__name__}]** 已选择分组: {chosen_groups}，"
+            f"共 {tools_count} 个工具可用（含常驻工具）\n"
+        )
+
+        return {
+            "selected_groups": chosen_groups,
+            "group_selection_phase": False,
+        }
+
+    async def _select_groups(self, user_query: str, state) -> list[str]:
+        """
+        根据用户查询选择合适的分组。
+
+        优先使用 LLM 意图分析，不可用时降级为关键词匹配。
+
+        Args:
+            user_query: 用户查询文本。
+            state: 当前图状态，用于解析模型实例。
+
+        Returns:
+            list[str]: 选中的分组名称列表。
+        """
+        llm = self._get_llm(state)
+        if llm and self.prompt_engine:
+            return await self._select_groups_by_llm(user_query, llm)
+        return self._select_groups_by_keyword(user_query)
+
+    async def _select_groups_by_llm(self, user_query: str, llm) -> list[str]:
+        """
+        使用 LLM 分析用户意图选择分组。
+
+        Args:
+            user_query: 用户查询文本。
+            llm: 已解析的模型实例。
+
+        Returns:
+            list[str]: 选中的分组名称列表。
+        """
+        system_prompt = self.prompt_engine.render(
+            "tool/group_select.txt",
+            {"group_summary": self._group_summary},
+        )
+
+        try:
+            # 使用 LLM 调用选择分组（不绑定工具，纯文本输出）
+            response = await llm.ainvoke([
+                SystemMessage(content=system_prompt),
+                HumanMessage(content=f"用户查询：{user_query}\n\n请选择合适的分组："),
+            ])
+
+            # 解析 LLM 输出为分组名称列表
+            content = (response.content or "").strip()
+            chosen = self._parse_group_names(content)
+            if chosen:
+                return chosen
+
+        except Exception as e:
+            logger.warning("LLM 分组选择失败，降级为关键词匹配: %s", e)
+
+        # 降级为关键词匹配
+        return self._select_groups_by_keyword(user_query)
+
+    def _select_groups_by_keyword(self, user_query: str) -> list[str]:
+        """
+        使用关键词匹配选择分组（降级方案）。
+
+        遍历所有分组的工具名称和描述，检查用户查询中是否包含相关关键词。
+
+        Args:
+            user_query: 用户查询文本。
+
+        Returns:
+            list[str]: 匹配的分组名称列表。
+        """
+        query_lower = user_query.lower()
+        matched_groups = set()
+
+        for group_name, tools in self.group_manager.group_map.items():
+            for tool in tools:
+                name = getattr(tool, "name", "").lower()
+                # 简单匹配：工具名中的关键词出现在查询中
+                # 提取工具名中的关键词（去掉前缀和下划线）
+                keywords = name.replace("_", " ").split()
+                for kw in keywords:
+                    if len(kw) > 2 and kw in query_lower:
+                        matched_groups.add(group_name)
+                        break
+                if matched_groups and group_name in matched_groups:
+                    break
+
+        return list(matched_groups)
+
+    def _parse_group_names(self, content: str) -> list[str]:
+        """
+        解析 LLM 输出为分组名称列表。
+
+        支持格式：
+        - 逗号分隔：weather,common
+        - 换行分隔：weather\\ncommon
+        - 序号格式：1. weather 2. common
+
+        Args:
+            content: LLM 输出的原始文本。
+
+        Returns:
+            list[str]: 有效的分组名称列表。
+        """
+        valid_groups = set(self.group_manager.group_names)
+        # 清理序号、空格、换行
+        cleaned = content.strip()
+        # 替换序号格式
+        cleaned = re.sub(r'\d+\.\s*', '', cleaned)
+        # 按逗号或换行拆分
+        parts = re.split(r'[,，\n]', cleaned)
+
+        result = []
+        for part in parts:
+            name = part.strip()
+            if name in valid_groups:
+                result.append(name)
+
+        return result
+
+
 class RetrieverNode:
     """
-    RAG 检索节点（备选路径）。
+    RAG 检索节点。
 
     负责从向量数据库中检索相关文档，使用提示词模板格式化为上下文文本，
     并存入 state["context"]，供后续 LLM 节点拼接到消息头部使用。
@@ -337,8 +641,7 @@ class RetrieverNode:
     支持可选的重排序（Rerank）服务：当 rerank_service 参数不为 None 时，
     采用 "检索 + 重排序" 两阶段流程提升检索精度。
 
-    注意：当前默认使用工具模式（通过 create_rag_tool 创建 RAG 工具），
-    本节点作为备选路径保留，可通过 use_rag_node=True 启用。
+    当 retriever 为 None 时（未启用 RAG 节点模式），直接跳过不执行检索。
     """
 
     NAME = "retrieval_node"
@@ -349,6 +652,7 @@ class RetrieverNode:
 
         Args:
             retriever: LangChain Retriever 实例，用于从向量数据库检索文档。
+                为 None 时跳过检索（RAG 工具模式）。
             prompt_engine: 提示词模板引擎实例。
             rerank_service: 重排序服务实例（可选），用于对检索结果进行二次排序。
         """
@@ -364,16 +668,28 @@ class RetrieverNode:
         当 rerank_service 启用时，先获取更多候选文档再进行重排序。
         使用提示词模板格式化为上下文文本，存入 state["context"]。
 
+        当 retriever 为 None 时直接返回空 dict，不修改 state。
+        当最新消息非用户消息时（工具执行循环）也跳过检索。
+
         Args:
             state: 当前图状态，需包含 messages 列表。
 
         Returns:
-            dict: 包含 context 和 messages 键的状态更新片段。
-                - context: 格式化后的上下文字符串。
-                - messages: 新增的 ToolMessage 列表（如有工具调用）。
+            dict: 包含 context 键的状态更新片段。
+                未启用检索或工具循环中返回空 dict。
         """
+        # 未启用 RAG 节点模式：直接跳过
+        if self.retriever is None:
+            return {}
+
+        # 工具执行循环中不需要重复检索：
+        # 仅当最新消息为用户消息时才执行检索，工具结果后的循环跳过
+        messages = state.get("messages", []) or []
+        if not messages or not isinstance(messages[-1], HumanMessage):
+            return {}
+
         writer = get_stream_writer()
-        message = state["messages"][-1]
+        message = messages[-1]
         content = message.content
 
         writer(f"**[{type(self).__name__}]** 开始检索\n")

@@ -26,14 +26,17 @@ from .state import LLMSubState
 from ..router import count_tokens
 
 
-def create_llm_subgraph(prompt_engine, llms, settings):
+def create_llm_subgraph(prompt_engine, llms, settings, group_manager=None):
     """
     创建并编译 LLM 子图。
 
     Args:
         prompt_engine: 提示词模板引擎实例。
-        llms: 多模型实例字典，键为模型标识，值为已绑定工具的模型实例。
+        llms: 多模型实例字典，键为模型标识，值为模型实例。
+            分组路由模式下为基础模型（不绑工具），传统模式下为已绑定工具的模型。
         settings: 全局配置对象（用于解析压缩阈值、keep_last、AGENT_NAME 等）。
+        group_manager: ToolGroupManager 实例（可选）。
+            不为 None 时启用分组路由动态 bind_tools 模式。
 
     Returns:
         CompiledStateGraph: 编译后的子图实例，可直接作为主图的节点使用。
@@ -49,7 +52,8 @@ def create_llm_subgraph(prompt_engine, llms, settings):
         llms=llms, prompt_engine=prompt_engine, settings=settings
     )
     # LlmNode 需要 settings 以读取 keep_last_messages，实现「摘要 + 最近 N 条」拼接
-    llm_node = LlmNode(llms=llms, settings=settings)
+    # group_manager 不为 None 时启用分组路由动态 bind_tools
+    llm_node = LlmNode(llms=llms, settings=settings, group_manager=group_manager)
 
     builder.add_node(PromptNode.NAME, prompt_node)
     builder.add_node(ContextCheckNode.NAME, context_check_node)

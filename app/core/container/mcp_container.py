@@ -55,9 +55,15 @@ async def initialize_mcp_auth(settings) -> None:
     login_password 的服务器，调用登录接口获取 JWT token，并将 token
     写入该服务器的 headers 中（header 名称由 login_token_header 指定）。
 
+    当多个服务器的认证参数（login_url、username、password、aes_key、
+    token_header）完全相同时，只登录一次，复用同一 token。
+
     Args:
         settings: 应用配置对象，含 mcp_servers 字典。
     """
+    # 认证参数 → token 缓存，避免相同认证参数重复登录
+    auth_cache: dict[tuple, str] = {}
+
     for name, server in settings.mcp_servers.items():
         if not server.login_url or not server.enable:
             continue
@@ -66,6 +72,21 @@ async def initialize_mcp_auth(settings) -> None:
                 "MCP 服务器 '%s' 配置了 login_url 但缺少用户名或密码，跳过登录",
                 name,
             )
+            continue
+
+        # 以认证参数为缓存键
+        auth_key = (
+            server.login_url,
+            server.login_username,
+            server.login_password,
+            server.login_aes_key,
+            server.login_token_header,
+        )
+
+        if auth_key in auth_cache:
+            token = auth_cache[auth_key]
+            server.headers[server.login_token_header] = token
+            logger.info("MCP 服务器 '%s' 复用已有 token（认证参数相同）", name)
             continue
 
         logger.info("正在为 MCP 服务器 '%s' 执行登录获取 token...", name)
@@ -77,6 +98,7 @@ async def initialize_mcp_auth(settings) -> None:
                 aes_key=server.login_aes_key,
                 token_header=server.login_token_header,
             )
+            auth_cache[auth_key] = token
             server.headers[server.login_token_header] = token
             logger.info("MCP 服务器 '%s' 登录成功，token 已写入 headers", name)
         except Exception as e:

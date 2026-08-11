@@ -146,10 +146,4 @@ def get_common_tools():
     """
     return [
         get_current_datetime,
-        generate_uuid,
-        hash_text,
-        encode_base64,
-        decode_base64,
-        url_encode,
-        url_decode,
     ]

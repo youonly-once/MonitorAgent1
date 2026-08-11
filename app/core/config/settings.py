@@ -23,6 +23,8 @@ class MCPServerConfig(BaseModel):
         url: MCP 服务器的 HTTP/Streamable HTTP 端点地址。
         transport: 传输协议，默认为 "streamable_http"。
         headers: 请求头字典，用于身份验证等场景。
+        group: 工具分组名称，用于分组路由。同一 group 下的工具在分组选择时一起加载。
+            未配置时默认为服务器标识名称（即 mcp_servers 字典的键）。
         login_url: 登录接口 URL（可选，配置后将动态获取 token 写入 headers）。
         login_username: 登录用户名（login_url 配置后必填）。
         login_password: 登录密码明文（login_url 配置后必填，将使用 AES 加密后传输）。
@@ -32,6 +34,7 @@ class MCPServerConfig(BaseModel):
     url: str
     transport: str = "streamable_http"
     headers: dict[str, str] = {}
+    group: str | None = None
     login_url: str | None = None
     login_username: str | None = None
     login_password: str | None = None
@@ -213,6 +216,10 @@ class Settings(BaseSettings):
     # Chroma 向量数据库
     CHROMA_PERSIST_DIRECTORY: str = "./data/chroma"
     CHROMA_COLLECTION_NAME: str = "iot_agent_docs"
+    # 工具分组路由
+    TOOL_GROUP_ENABLED: bool = True
+    # 工具分组选择时注入的摘要工具数量上限（每组最多展示的工具数）
+    TOOL_GROUP_SUMMARY_MAX_TOOLS: int = 15
     # 提示词模板
     PROMPT_TEMPLATE_DIR: str = "app/agent/prompts"
     AGENT_NAME: str = "IoT Agent"

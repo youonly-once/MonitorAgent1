@@ -24,8 +24,6 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.agent.tools.common import get_common_tools
-from app.agent.tools.weather import get_temperature, get_humidity
 from app.core.container.app_container import AppContainer
 
 
@@ -172,16 +170,21 @@ async def lifespan(app: FastAPI):
 
     from app.core.container.mcp_container import initialize_mcp_auth, set_mcp_tools
     await initialize_mcp_auth(settings)
-    local_tools = [
-        get_temperature,
-        get_humidity,
-        *get_common_tools(),
-    ]
     client = app_container.mcp_container.mcp_client()
-    tools = await client.get_tools()
-    tools.extend(local_tools)
-    set_mcp_tools(tools)
-    _logger.info("MCP 工具初始化完成，共 %d 个工具", len(tools))
+    # 按服务器逐个获取工具，注入 server_name 到 metadata 供分组路由使用
+    all_mcp_tools = []
+    for server_name in settings.mcp_servers:
+        if not settings.mcp_servers[server_name].enable:
+            continue
+        server_tools = await client.get_tools(server_name=server_name)
+        for tool in server_tools:
+            if tool.metadata is None:
+                tool.metadata = {}
+            tool.metadata["server_name"] = server_name
+        all_mcp_tools.extend(server_tools)
+        _logger.info("MCP 服务器 '%s' 加载了 %d 个工具", server_name, len(server_tools))
+    set_mcp_tools(all_mcp_tools)
+    _logger.info("MCP 工具初始化完成，共 %d 个工具", len(all_mcp_tools))
 
     _logger.info("应用启动完成")
     yield

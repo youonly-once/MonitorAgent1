@@ -23,6 +23,9 @@ class LLMSubState(TypedDict):
     - usage: 上一轮模型的 token 使用情况。
     - compressed_summary: 上下文压缩摘要（与主图同步，压缩结果自动回写主图）。
     - last_compacted_index: 上次压缩已覆盖的消息索引（增量压缩进度，与主图同步）。
+    - selected_groups: 当前已激活的工具分组名称列表（与主图同步）。
+    - group_selection_phase: 是否处于分组选择阶段（与主图同步）。
+    - extra_tool_names: 跨组搜索动态激活的工具名列表（与主图同步）。
 
     子图内部字段（不与主图同步）：
     - prompt_key: 当前使用的提示词模板标识。
@@ -45,6 +48,11 @@ class LLMSubState(TypedDict):
     compressed_summary: str
     # 增量压缩进度（与主图共享）
     last_compacted_index: int
+    # 工具分组路由（与主图共享）
+    selected_groups: list
+    group_selection_phase: bool
+    # 跨组搜索动态激活的工具名（与主图共享）
+    extra_tool_names: list
 
     # ===== 子图内部字段 =====
     # 当前节点使用的 prompt 模板标识

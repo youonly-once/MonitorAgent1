@@ -13,11 +13,19 @@ RAG 工具注入流程：
     rag_container.retriever → create_rag_tool() → rag_tools
     rag_tools + mcp_tools → llm_container (绑定到 LLM)
     rag_tools + mcp_tools → agent_container (工具执行)
+
+工具分组路由：
+    当 TOOL_GROUP_ENABLED=True 时：
+    - ToolGroupManager 管理工具分组映射
+    - LLM 容器创建基础模型（不绑工具），运行时动态 bind
+    - Agent 容器注入 group_manager，启用 GroupSelectNode
 """
 
 from dependency_injector import containers, providers
 
+from app.agent.tools.common import get_common_tools
 from app.agent.tools.rag_search import create_rag_tool
+from app.utils.tool_group_manager import ToolGroupManager
 from app.core.container.agent_container import AgentContainer
 from app.core.container.auth_container import AuthContainer
 from app.core.container.chat_container import ChatContainer
@@ -29,13 +37,14 @@ from app.core.container.rag_container import RagContainer
 from app.core.container.thread_container import ThreadContainer
 
 
-def _assemble_all_tools(mcp_tools, rag_tools):
+def _assemble_all_tools(mcp_tools, rag_tools, common_tools=None):
     """
-    合并 MCP 工具与 RAG 工具为统一工具列表。
+    合并 MCP 工具、RAG 工具与通用工具为统一工具列表。
 
     Args:
         mcp_tools: MCP 工具列表（可为空/None）。
         rag_tools: RAG 工具列表（可为空/None）。
+        common_tools: 通用工具列表（可为空/None）。
 
     Returns:
         list: 合并后的工具列表。
@@ -43,6 +52,8 @@ def _assemble_all_tools(mcp_tools, rag_tools):
     all_tools = list(mcp_tools or [])
     if rag_tools:
         all_tools.extend(rag_tools)
+    if common_tools:
+        all_tools.extend(common_tools)
     return all_tools
 
 
@@ -78,6 +89,31 @@ def _create_rag_tools(milvus_stores, vector_store, rerank_service=None) -> list:
     return tools
 
 
+def _create_group_manager(all_tools, mcp_servers, rag_tools, common_tools=None):
+    """
+    创建工具分组管理器。
+
+    根据 MCP 服务器配置的 group 字段和工具列表构建分组映射。
+
+    Args:
+        all_tools: 全量工具列表。
+        mcp_servers: MCP 服务器配置字典。
+        rag_tools: RAG 工具列表。
+        common_tools: 通用工具列表（可选）。
+
+    Returns:
+        ToolGroupManager | None: 分组管理器实例，TOOL_GROUP_ENABLED=False 时返回 None。
+    """
+    if not mcp_servers:
+        return None
+    return ToolGroupManager(
+        all_tools=all_tools,
+        mcp_servers=mcp_servers,
+        rag_tools=rag_tools,
+        common_tools=common_tools,
+    )
+
+
 class AppContainer(containers.DeclarativeContainer):
     """
     应用根容器，聚合所有业务子容器。
@@ -89,6 +125,7 @@ class AppContainer(containers.DeclarativeContainer):
         rag_container: RAG 子容器，管理检索器实例。
         rag_tools: 从检索器创建的 RAG 工具列表。
         all_tools: 合并 MCP + RAG 的完整工具列表。
+        group_manager: 工具分组管理器实例（分组路由模式下启用）。
         llm_container: LLM 子容器，管理大模型实例与工具绑定。
         agent_container: Agent 基础设施子容器，组装 LangGraph 图。
         auth_container: 认证子容器，管理用户库 engine / session / AuthService。
@@ -124,11 +161,24 @@ class AppContainer(containers.DeclarativeContainer):
         rerank_service=rag_container.rerank_service,
     )
 
-    # 合并所有工具（MCP + RAG）
+    # 通用本地工具（时间查询等）
+    common_tools = providers.Singleton(get_common_tools)
+
+    # 合并所有工具（MCP + RAG + 通用）
     all_tools = providers.Callable(
         _assemble_all_tools,
         mcp_tools=mcp_container.mcp_tools,
         rag_tools=rag_tools,
+        common_tools=common_tools,
+    )
+
+    # 工具分组管理器（根据 MCP 服务器配置和工具列表构建分组映射）
+    group_manager = providers.Singleton(
+        _create_group_manager,
+        all_tools=all_tools,
+        mcp_servers=config_container.settings.provided.mcp_servers,
+        rag_tools=rag_tools,
+        common_tools=common_tools,
     )
 
     llm_container = providers.Container(
@@ -148,6 +198,7 @@ class AppContainer(containers.DeclarativeContainer):
         llms=llm_container.llms,
         settings=config_container.settings,
         rerank_service=rag_container.rerank_service,
+        group_manager=group_manager,
     )
 
     # ── 业务层 ────────────────────────────────────────────────

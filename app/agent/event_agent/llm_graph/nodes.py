@@ -20,10 +20,11 @@ from langchain_core.messages import (
     HumanMessage,
     SystemMessage,
     BaseMessage,
-    RemoveMessage,
 )
+from langchain_core.tools import BaseTool
 from langgraph.config import get_stream_writer
 
+from app.agent.tools.search_tools import create_search_tools_tool
 from app.core.config.settings import LLMConfig
 
 logger = logging.getLogger(__name__)
@@ -571,36 +572,113 @@ class LlmNode:
     - 额外返回 response 字段供子图内部使用。
 
     支持多模型动态选择：根据 state["model_name"] 从 llms 字典中获取对应实例。
+
+    支持分组路由动态绑定工具：
+    - 当 group_manager 不为 None 时，根据 state["selected_groups"] 动态 bind_tools
+    - 当 group_manager 为 None 时，使用 llms 中已绑定工具的模型（传统模式）
     """
 
     NAME = "llm"
 
-    def __init__(self, llms=None, settings=None):
+    def __init__(self, llms=None, settings=None, group_manager=None):
         """
         初始化 LlmNode。
 
         Args:
-            llms: 多模型实例字典，键为模型标识，值为已绑定工具的模型实例。
+            llms: 多模型实例字典，键为模型标识，值为模型实例。
+                分组路由模式下为基础模型（不绑工具），传统模式下为已绑定工具的模型。
             settings: 全局配置对象，用于解析每个模型的 keep_last_messages。
+            group_manager: ToolGroupManager 实例（可选）。
+                不为 None 时启用分组路由动态 bind_tools 模式。
         """
         self.llms = llms or {}
         self.settings = settings
+        self.group_manager = group_manager
+        # 分组路由模式下创建跨组搜索工具（始终随工具列表一起 bind）
+        self._search_tool = (
+            create_search_tools_tool(group_manager) if group_manager else None
+        )
 
-    def _get_llm(self, model_name):
+    def _get_tools_for_current_phase(self, state) -> list[BaseTool]:
+        """
+        根据当前选中分组获取应 bind 的工具列表。
+
+        - 有选中分组：返回选中分组的完整工具 + 常驻工具 + search_tool
+        - 无选中分组：仅返回常驻工具 + search_tool
+        - 搜索到的工具：从 state["extra_tool_names"] 读取（由 ToolExecutorNode
+          在执行 search_available_tools 后解析写入），动态加入 bind 列表，
+          使 LLM 能直接调用跨组搜索到的工具。
+
+        常驻工具（RAG、通用）始终绑定，不参与分组路由。
+
+        Args:
+            state: 当前图状态。
+
+        Returns:
+            list[BaseTool]: 应 bind 的工具列表。
+        """
+        selected_groups = state.get("selected_groups", []) or []
+        extra_tool_names = state.get("extra_tool_names", []) or []
+
+        # 常驻工具始终包含
+        tools = list(self.group_manager.always_on_tools)
+
+        # 选中分组的完整工具
+        if selected_groups:
+            tools.extend(self.group_manager.get_tools_by_groups(selected_groups))
+
+        # 搜索后动态添加的工具（跨组工具发现，由 ToolExecutorNode 写入 state）
+        existing_names = {t.name for t in tools}
+        for tool_name in extra_tool_names:
+            if tool_name in existing_names:
+                continue
+            tool = self.group_manager.get_tool_by_name(tool_name)
+            if tool:
+                tools.append(tool)
+                existing_names.add(tool.name)
+
+        # 跨组搜索工具
+        if self._search_tool:
+            tools.append(self._search_tool)
+        return tools
+
+    def _get_llm(self, model_name, state=None):
         """
         根据模型名称获取对应的模型实例。
 
+        分组路由模式下（group_manager 不为 None）：
+        - 从 llms 获取基础模型
+        - 根据 state["selected_groups"] 动态 bind_tools
+        - 未选择分组时 bind 全量工具（兜底）
+
+        传统模式下：直接返回已绑定工具的模型实例。
+
         Args:
             model_name: 模型标识，为 None 时返回默认模型。
+            state: 当前图状态（分组路由模式下需要）。
 
         Returns:
-            BaseChatModel: 已绑定工具的模型实例。
+            BaseChatModel: 模型实例（已绑定工具）。
         """
         if model_name is None:
-            return self.llms[self.llms["default_llm"]]
-        if model_name and model_name in self.llms:
-            return self.llms[model_name]
-        raise ValueError(f"无可用模型：{model_name}")
+            base_llm = self.llms[self.llms["default_llm"]]
+        elif model_name and model_name in self.llms:
+            base_llm = self.llms[model_name]
+        else:
+            raise ValueError(f"无可用模型：{model_name}")
+
+        # 传统模式：llms 中已经是绑好工具的模型，直接返回
+        if self.group_manager is None:
+            return base_llm
+
+        # 分组路由模式：动态 bind_tools
+        if state is not None:
+            tools = self._get_tools_for_current_phase(state)
+            if tools:
+                return base_llm.bind_tools(tools)
+
+        # 兜底：无 state 或无工具时返回基础模型（不绑工具）
+        return base_llm
 
     def _resolve_keep_last(self, model_name: str | None) -> int:
         """
@@ -713,7 +791,7 @@ class LlmNode:
         writer = get_stream_writer()
 
         model_name = state.get("model_name")
-        llm = self._get_llm(model_name)
+        llm = self._get_llm(model_name, state=state)
         all_msg_count = len(state.get("messages", []) or [])
         has_summary = bool(state.get("compressed_summary"))
         last_compacted_index = state.get("last_compacted_index", -1) or -1
@@ -784,8 +862,17 @@ class LlmNode:
                 f"total={metadata.get('total_tokens', 0)}\n\n"
             )
 
-        return {
+        update = {
             "messages": [final_message],
             "response": final_message,
             "usage": final_message.usage_metadata,
         }
+
+        # 任务完成（本轮无工具调用，LLM 生成最终回答）时清空 extra_tool_names，
+        # 避免跨组搜索到的工具残留到后续无关对话中，造成 token 浪费。
+        # 任务进行中（有 tool_calls）保持不变，确保多轮工具调用不丢失工具。
+        if not final_message.tool_calls and state.get("extra_tool_names"):
+            logger.info("任务完成，清空 extra_tool_names: %s", state.get("extra_tool_names"))
+            update["extra_tool_names"] = []
+
+        return update

@@ -32,6 +32,16 @@ class EventState(TypedDict):
             - 压缩节点每次只处理 messages[last_compacted_index+1 .. keep_start-1]，
               即"自上次压缩后新滑出保留窗口的消息"。
             - 保证：摘要 + 保留窗口 = 完整历史，传给模型的消息永不丢失。
+        selected_groups: 当前已激活的工具分组名称列表。
+            分组路由模式下，只有激活分组的工具会 bind 到 LLM。
+            初始为空列表，由 GroupSelectNode 根据用户意图选择后写入。
+        group_selection_phase: 是否处于分组选择阶段。
+            True 表示当前 LLM 调用用于选择分组（bind 摘要工具），
+            False 表示正常执行阶段（bind 完整工具）。
+        extra_tool_names: 跨组搜索动态激活的工具名列表。
+            由 ToolExecutorNode 在执行 search_available_tools 后解析结果写入，
+            LlmNode 读取此字段将这些工具动态加入 bind_tools 列表。
+            初始为空列表。
     """
 
     # 对话消息（完整历史，永不删除；压缩仅通过 compressed_summary 生效）
@@ -54,3 +64,8 @@ class EventState(TypedDict):
     compressed_summary: str
     # 上次压缩已覆盖到的消息索引（增量压缩进度）
     last_compacted_index: int
+    # 工具分组路由
+    selected_groups: list  # 已激活的分组名称列表
+    group_selection_phase: bool  # 是否处于分组选择阶段
+    # 跨组搜索动态激活的工具名（由 ToolExecutorNode 写入，LlmNode 读取绑定）
+    extra_tool_names: list

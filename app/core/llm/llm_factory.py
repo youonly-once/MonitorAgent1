@@ -11,10 +11,10 @@
 from typing import Callable, Dict, Optional
 
 from langchain_core.language_models import BaseChatModel
-
+import logging
 # 各 provider 构造函数字典，键为 provider 标识，值为 builder 函数
 PROVIDER_BUILDERS: Dict[str, Callable[..., BaseChatModel]] = {}
-
+_logger = logging.getLogger(__name__)
 
 def build_http_client(proxy: Optional[str]):
     """
@@ -245,3 +245,30 @@ def create_llm_with_tools(llm_config, mcp_tools, extra_tools=None):
     if extra_tools:
         all_tools.extend(extra_tools)
     return llm.bind_tools(all_tools)
+
+
+def create_base_llms_factory(settings, mcp_tools=None, extra_tools=None):
+    """
+    根据配置创建所有基础模型实例（不绑定工具），用于分组路由的动态 bind_tools。
+
+    分组路由模式下，工具在运行时根据 state["selected_groups"] 动态绑定，
+    而非启动时一次性 bind_tools。因此需要保留未绑定工具的基础模型实例。
+
+    Args:
+        settings: 应用配置对象，需包含 llms 字典。
+        mcp_tools: MCP 工具对象列表（保留参数签名兼容，实际不使用）。
+        extra_tools: 额外工具对象列表（保留参数签名兼容，实际不使用）。
+
+    Returns:
+        dict: 模型标识到基础模型实例的映射，包含 default_llm 字符串键。
+    """
+    llms = {}
+    if settings.llms:
+        for model_key, llm_config in settings.llms.items():
+            if isinstance(llm_config, str):
+                llms[model_key] = llm_config
+                continue
+            _logger.info("创建基础模型(不绑工具): model=%s, base_url=%s",
+                         llm_config.model, llm_config.base_url)
+            llms[model_key] = build_chat_model(llm_config)
+    return llms
