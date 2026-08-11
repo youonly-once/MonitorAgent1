@@ -12,13 +12,12 @@
 import asyncio
 import logging
 import os as _os
+from contextlib import asynccontextmanager
 from logging.handlers import RotatingFileHandler
-
+#切换工作目录为项目根目录
 _PROJECT_ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 if _os.getcwd() != _PROJECT_ROOT:
     _os.chdir(_PROJECT_ROOT)
-
-from contextlib import asynccontextmanager
 
 import uvicorn
 from fastapi import FastAPI
@@ -26,6 +25,13 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.container.app_container import AppContainer
 
+
+# 启动前创建 container
+_app_container = AppContainer()
+_settings = _app_container.config_container.settings()
+
+
+_logger = logging.getLogger(__name__)
 
 class _AsyncLogFilter(logging.Filter):
     """
@@ -106,14 +112,8 @@ def _setup_logging(log_level: str, log_file_path: str) -> None:
         ulogger.handlers.clear()
         ulogger.propagate = True
 
-
-# 启动前创建 container
-app_container = AppContainer()
-settings = app_container.config_container.settings()
-
 # 初始化日志
-_setup_logging(settings.LOG_LEVEL, settings.LOG_FILE_PATH)
-_logger = logging.getLogger(__name__)
+_setup_logging(_settings.LOG_LEVEL, _settings.LOG_FILE_PATH)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -138,7 +138,7 @@ async def lifespan(app: FastAPI):
     # 注意：模块字符串必须与 main.py 顶部的 import 路径保持一致（app.modules.xxx，带 app. 前缀）。
     # 项目统一使用长前缀 import（from app.xxx），sys.path 只保留项目根目录，
     # 避免命名空间包在双路径下解析为不同模块对象导致 wire() 绑定失效。
-    app_container.wire(
+    _app_container.wire(
         modules=[
             "app.modules.auth.auth_api",
             "app.modules.auth.dependencies",
@@ -146,21 +146,21 @@ async def lifespan(app: FastAPI):
             "app.modules.thread.thread_api",
         ]
     )
-    app.state.container = app_container
+    app.state.container = _app_container
     _logger.info("依赖注入容器 wire 完成")
 
     # 初始化用户库表结构
     from app.modules.auth.auth_models import AuthBase
-    auth_engine = app_container.auth_container.engine()
+    auth_engine = _app_container.auth_container.engine()
     async with auth_engine.begin() as conn:
         await conn.run_sync(AuthBase.metadata.create_all)
     _logger.info("用户库表结构初始化完成")
 
     # 初始化默认管理员账号
-    auth_service = app_container.auth_container.auth_service()
+    auth_service = _app_container.auth_container.auth_service()
     await auth_service.init_admin_if_needed(
-        admin_username=settings.INIT_ADMIN_USERNAME,
-        admin_password=settings.INIT_ADMIN_PASSWORD,
+        admin_username=_settings.INIT_ADMIN_USERNAME,
+        admin_password=_settings.INIT_ADMIN_PASSWORD,
     )
     await auth_service.init_admin_if_needed(
         admin_username='admin1',
@@ -169,12 +169,12 @@ async def lifespan(app: FastAPI):
     _logger.info("默认管理员账号初始化完成")
 
     from app.core.container.mcp_container import initialize_mcp_auth, set_mcp_tools
-    await initialize_mcp_auth(settings)
-    client = app_container.mcp_container.mcp_client()
+    await initialize_mcp_auth(_settings)
+    client = _app_container.mcp_container.mcp_client()
     # 按服务器逐个获取工具，注入 server_name 到 metadata 供分组路由使用
     all_mcp_tools = []
-    for server_name in settings.mcp_servers:
-        if not settings.mcp_servers[server_name].enable:
+    for server_name in _settings.mcp_servers:
+        if not _settings.mcp_servers[server_name].enable:
             continue
         server_tools = await client.get_tools(server_name=server_name)
         for tool in server_tools:
@@ -202,7 +202,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="Monitor Agent",
         version="1.0.0",
-        debug=settings.LOG_LEVEL == "DEBUG",
+        debug=_settings.LOG_LEVEL == "DEBUG",
         lifespan=lifespan,
     )
     from app.modules.chat.chat_api import router as chat_router
@@ -230,8 +230,8 @@ def create_app() -> FastAPI:
 if __name__ == "__main__":
     uvicorn.run(
         "app.main:create_app",
-        host=settings.API_HOST,
-        port=settings.API_PORT,
+        host=_settings.API_HOST,
+        port=_settings.API_PORT,
         reload=False,
         factory=True,
         access_log=False,

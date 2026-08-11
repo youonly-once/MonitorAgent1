@@ -17,7 +17,7 @@ from typing import Any
 
 from langchain_core.tools import BaseTool
 
-logger = logging.getLogger(__name__)
+_logger = logging.getLogger(__name__)
 
 # 固定分组名称
 RAG_GROUP = "knowledge"  # 仅用于标记，不参与分组路由
@@ -98,7 +98,7 @@ class ToolGroupManager:
             self._group_map[group_name].append(tool)
             self._tool_to_group[tool.name] = group_name
 
-        logger.info(
+        _logger.info(
             "工具分组完成：共 %d 个工具参与分组，%d 个常驻工具，%d 个分组：%s",
             len(self._all_tools) - len(self._always_on_tools),
             len(self._always_on_tools),

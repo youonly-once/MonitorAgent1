@@ -62,33 +62,33 @@ rerank:
 # 未配置 group 时，默认使用服务器标识名称（即下方的 weather）作为分组名
 mcp_servers:
   weather-warning-server:
-    url: http://127.0.0.1:8095/mcp/weather-warning
+    url: http://192.168.100.83:8095/mcp/weather-warning
     transport: streamable_http
     headers: {}
     group: 气象预警与交通管控  # 工具分组名称，可自定义，如 "iot_device"、"alarm" 等
-    login_url: http://127.0.0.1:8095/login/enter
+    login_url: http://192.168.100.83:8095/login/enter
     login_username: shuxinsheng
     login_password: "123qweASD,."
     enable: true
     login_token_header: sx-jwt
     login_aes_key: Xis8sOSo389sjS90
   road-server:
-    url: http://127.0.0.1:8095/mcp/road
+    url: http://192.168.100.83:8095/mcp/road
     transport: streamable_http
     headers: {}
     group: 路段与行政区  # 工具分组名称，可自定义，如 "iot_device"、"alarm" 等
-    login_url: http://127.0.0.1:8095/login/enter
+    login_url: http://192.168.100.83:8095/login/enter
     login_username: shuxinsheng
     login_password: "123qweASD,."
     enable: true
     login_token_header: sx-jwt
     login_aes_key: Xis8sOSo389sjS90
   system-server:
-    url: http://127.0.0.1:8095/mcp/system
+    url: http://192.168.100.83:8095/mcp/system
     transport: streamable_http
     headers: {}
     group: 账户与组织架构  # 工具分组名称，可自定义，如 "iot_device"、"alarm" 等
-    login_url: http://127.0.0.1:8095/login/enter
+    login_url: http://192.168.100.83:8095/login/enter
     login_username: shuxinsheng
     login_password: "123qweASD,."
     enable: true

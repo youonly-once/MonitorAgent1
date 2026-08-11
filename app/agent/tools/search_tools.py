@@ -16,7 +16,7 @@ from langchain_core.tools import StructuredTool
 if TYPE_CHECKING:
     from utils.tool_group_manager import ToolGroupManager
 
-logger = logging.getLogger(__name__)
+_logger = logging.getLogger(__name__)
 
 
 def create_search_tools_tool(group_manager: "ToolGroupManager") -> StructuredTool:

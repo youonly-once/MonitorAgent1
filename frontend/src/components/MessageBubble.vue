@@ -15,18 +15,13 @@ const isSystem = computed(() => props.message.role === 'system')
 const showReasoning = ref(true)
 
 const wrapperClass = computed(() => {
-  // 系统消息居中
-  if (isSystem.value) return 'justify-center'
-  // AI 和用户消息共享同一个容器宽度，气泡在容器内左/右对齐
+  // AI、system 和用户消息共享同一个容器宽度
   return ''
 })
 
 const bubbleClass = computed(() => {
   if (isUser.value) {
     return 'border-signal-cyan/50 bg-white text-signal-cyan'
-  }
-  if (isSystem.value) {
-    return 'border-console-border bg-console-panel/60 text-console-muted text-xs'
   }
   if (props.message.isError) {
     return 'border-signal-err/50 bg-signal-err/10 text-signal-err'
@@ -74,7 +69,7 @@ const hasReasoning = computed(() => Boolean(props.message.reasoning))
             :class="isUser ? 'self-end' : 'self-start'">
         {{ roleLabel }}
       </span>
-      
+
       <!-- 推理内容区域（仅 AI 消息且存在推理内容时显示，位于内容气泡上方） -->
       <div
         v-if="isAi && hasReasoning"
@@ -102,7 +97,7 @@ const hasReasoning = computed(() => Boolean(props.message.reasoning))
           class="mt-2 text-xs text-gray-600 reasoning-content"
         >{{ reasoningText }}</div>
       </div>
-      
+
       <!-- 消息内容气泡 -->
       <div
         class="max-w-full min-w-0 break-words px-3.5 py-2 text-sm leading-snug"
@@ -206,7 +201,7 @@ const hasReasoning = computed(() => Boolean(props.message.reasoning))
   border: 1px solid #e5e7eb;
   border-radius: 6px;
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.85rem;
+  font-size: 0.9em;
   line-height: 1.55;
 }
 
@@ -219,13 +214,14 @@ const hasReasoning = computed(() => Boolean(props.message.reasoning))
 }
 
 .markdown-body :deep(blockquote) {
-  margin: 0.6em 0;
-  padding: 0.4em 1em;
-  border-left: 3px solid #0891b2;
-  background: #f0f9ff;
-  color: #475569;
-  font-style: italic;
-  border-radius: 0 4px 4px 0;
+  margin: 0.4em 0;
+  padding: 0.3em 0.8em;
+  border-left: 2px solid #d1d5db;
+  background: transparent;
+  color: #9ca3af;
+  font-size: 0.85em;
+  font-style: normal;
+  border-radius: 0;
 }
 
 .markdown-body :deep(ul),

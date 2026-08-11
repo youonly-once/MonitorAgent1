@@ -7,15 +7,17 @@ Agent 业务服务模块。
 import asyncio
 import json
 import logging
+import re
 import uuid
 
 from langchain_core.messages import HumanMessage, ToolMessage
 from langgraph.types import Command
 from starlette.responses import StreamingResponse
 
+from app.agent.event_agent.nodes import GroupSelectNode
 from app.modules.chat.task_manager import TaskManager
 
-logger = logging.getLogger(__name__)
+_logger = logging.getLogger(__name__)
 
 
 class ChatService:
@@ -65,7 +67,7 @@ class ChatService:
         Returns:
             StreamingResponse: SSE 流式响应。
         """
-        logger.info("恢复对话：user_id=%s, thread_id=%s, custom_mode=%s", user_id, thread_id, custom_mode)
+        _logger.info("恢复对话：user_id=%s, thread_id=%s, custom_mode=%s", user_id, thread_id, custom_mode)
         config = {
             "configurable": {
                 "thread_id": thread_id
@@ -108,15 +110,15 @@ class ChatService:
         Returns:
             StreamingResponse: SSE 流式响应。
         """
-        logger.info("开始对话：user_id=%s, thread_id=%s, custom_mode=%s, msg_len=%d",
+        _logger.info("开始对话：user_id=%s, thread_id=%s, custom_mode=%s, msg_len=%d",
                      user_id, thread_id, custom_mode, len(msg))
         is_new_thread = not thread_id
         if is_new_thread:
             thread_id = str(uuid.uuid4())
-            logger.info("创建新会话：thread_id=%s", thread_id)
+            _logger.info("创建新会话：thread_id=%s", thread_id)
 
         config = {"configurable": {"thread_id": thread_id}}
-        input_state = {"messages": [HumanMessage(content=msg)]}
+        input_state = {"messages": [HumanMessage(content=msg)],"selected_groups":[]}
         if model_name:
             input_state["model_name"] = model_name
 
@@ -195,12 +197,19 @@ class ChatService:
                         if chunk.content:
                             if isinstance(chunk,ToolMessage):
                                continue
+                            if metadata.get('langgraph_node') == GroupSelectNode.NAME:
+                                continue
                             yield chunk.content
                     elif mode == "custom":
                         # custom 模式: data 为 writer 推送的中间消息
-                        # 源头已根据 custom_mode 决定是否订阅该流，此处直接透传
+                        # 加 blockquote 前缀，前端以次要信息样式渲染
                         if data:
-                            yield str(data)
+                            text = str(data).strip()
+                            if text == '---':
+                                yield data
+                            else:
+                                text = re.sub(r'\*\*(.+?)\*\*', r'\1', text)
+                                yield f"\n> {text}"
 
 
 
@@ -242,13 +251,13 @@ class ChatService:
                         yield f"event: thread_created\ndata: {payload}\n\n"
 
                 yield "data: [DONE]\n\n"
-                logger.info("对话完成：thread_id=%s, user_id=%s", thread_id, user_id)
+                _logger.info("对话完成：thread_id=%s, user_id=%s", thread_id, user_id)
             except asyncio.CancelledError as e:
-                logger.warning("对话被用户取消：thread_id=%s, user_id=%s", thread_id, user_id)
+                _logger.warning("对话被用户取消：thread_id=%s, user_id=%s", thread_id, user_id)
                 yield '\n<span style="color:red">用户取消</span>'
                 yield "data: [DONE]\n\n"
             except Exception as e:
-                logger.exception("对话异常：thread_id=%s, user_id=%s, error=%s", thread_id, user_id, str(e))
+                _logger.exception("对话异常：thread_id=%s, user_id=%s, error=%s", thread_id, user_id, str(e))
                 yield '\n<span style="color:red">'+str(e)+'</span>'
                 yield "data: [DONE]\n\n"
             finally:
@@ -289,7 +298,7 @@ class ChatService:
             )
         except Exception:
             # 创建失败不应影响主流程，但记录日志便于排查
-            logger.exception("创建 thread 记录失败：thread_id=%s, user_id=%s", thread_id, user_id)
+            _logger.exception("创建 thread 记录失败：thread_id=%s, user_id=%s", thread_id, user_id)
             return None
 
     async def get_thread_messages(self, thread_id: str):

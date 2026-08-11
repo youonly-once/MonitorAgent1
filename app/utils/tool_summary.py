@@ -9,13 +9,12 @@
 2. brief: 保留工具名称 + 一句话描述，参数 schema 为空（用于 bind_tools 摘要模式）
 """
 
-import json
 import logging
 from typing import Any
 
 from langchain_core.tools import BaseTool, StructuredTool
 
-logger = logging.getLogger(__name__)
+_logger = logging.getLogger(__name__)
 
 
 def make_brief_tool_schema(tool: BaseTool) -> dict[str, Any]:

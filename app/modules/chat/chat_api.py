@@ -29,7 +29,7 @@ router = APIRouter(
     tags=["Agent"],
 )
 
-logger = logging.getLogger(__name__)
+_logger = logging.getLogger(__name__)
 
 
 def _resolve_custom_mode(requested: bool, user: User) -> bool:
@@ -46,7 +46,7 @@ def _resolve_custom_mode(requested: bool, user: User) -> bool:
         bool: 实际生效的 custom_mode 值。
     """
     if requested and user.role != "admin":
-        logger.warning("用户 %s (role=%s) 尝试启用 custom_mode，已忽略", user.username, user.role)
+        _logger.warning("用户 %s (role=%s) 尝试启用 custom_mode，已忽略", user.username, user.role)
         return False
     return requested
 
@@ -86,7 +86,7 @@ async def chat_stream(
             raise HTTPException(status_code=403, detail="无权访问该会话或会话不存在")
 
     effective_custom_mode = _resolve_custom_mode(req.custom_mode, current_user)
-    logger.info("用户 %s 发起对话：thread_id=%s, custom_mode=%s (requested=%s)",
+    _logger.info("用户 %s 发起对话：thread_id=%s, custom_mode=%s (requested=%s)",
                 current_user.username, req.thread_id, effective_custom_mode, req.custom_mode)
 
     return await chat_service.chat_astream(
@@ -159,7 +159,7 @@ async def resume(
         raise HTTPException(status_code=403, detail="无权访问该会话或会话不存在")
 
     effective_custom_mode = _resolve_custom_mode(req.custom_mode, current_user)
-    logger.info("用户 %s 恢复对话：thread_id=%s, approved=%s, custom_mode=%s",
+    _logger.info("用户 %s 恢复对话：thread_id=%s, approved=%s, custom_mode=%s",
                 current_user.username, req.thread_id, req.approved_indices, effective_custom_mode)
 
     return await chat_service.chat_resume(

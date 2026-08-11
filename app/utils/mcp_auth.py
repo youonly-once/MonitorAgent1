@@ -12,7 +12,7 @@ import httpx
 from Crypto.Cipher import AES
 from Crypto.Util.Padding import pad
 
-logger = logging.getLogger(__name__)
+_logger = logging.getLogger(__name__)
 
 
 def aes_ecb_encrypt(plaintext: str, key: str) -> str:
@@ -68,7 +68,7 @@ async def login_and_get_token(
         "pwd": encrypted_pwd,
     }
 
-    logger.info("正在调用登录接口获取 token: %s", login_url)
+    _logger.info("正在调用登录接口获取 token: %s", login_url)
 
     async with httpx.AsyncClient(timeout=30.0) as client:
         response = await client.post(login_url, json=payload)
@@ -85,5 +85,5 @@ async def login_and_get_token(
             f"登录响应中未找到 token 字段 '{token_header}'，响应：{data}"
         )
 
-    logger.info("MCP 登录成功，获取到 token: %s...", token[:20])
+    _logger.info("MCP 登录成功，获取到 token: %s...", token[:20])
     return token

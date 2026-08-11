@@ -19,10 +19,10 @@ from langgraph.config import get_stream_writer
 from langgraph.prebuilt import ToolNode
 from langgraph.types import interrupt
 
-from app.utils.tool_group_manager import ToolGroupManager
 from app.utils.json_util import format_json
+from app.utils.tool_group_manager import ToolGroupManager
 
-logger = logging.getLogger(__name__)
+_logger = logging.getLogger(__name__)
 
 
 def _build_rejected_tool_messages(total_tool_calls, approved_tool_calls):
@@ -133,7 +133,7 @@ class ToolExecutorNode(ToolNode):
         name = tool_call.get("name")
         args = tool_call.get("args", {}) or {}
         tool = self.tools.get(name)
-        logger.info("工具执行：idx=%d/%d, name=%s, arg_keys=%s",
+        _logger.info("工具执行：idx=%d/%d, name=%s, arg_keys=%s",
                      idx, total_count, name, list(args.keys()) if args else [])
         writer(
             f"**[{type(self).__name__}]** ({idx}/{total_count}) "
@@ -142,7 +142,7 @@ class ToolExecutorNode(ToolNode):
         try:
             # 异步调用具体的工具
             observation = await tool.ainvoke(args)
-            logger.info("工具执行完成：name=%s, result_len=%d", name, len(str(observation)))
+            _logger.info("工具执行完成：name=%s, result_len=%d", name, len(str(observation)))
             return ToolMessage(
                 content=str(observation),
                 tool_call_id=tool_call["id"],
@@ -150,7 +150,7 @@ class ToolExecutorNode(ToolNode):
                 args=args,
             )
         except Exception as e:
-            logger.exception("工具执行异常：name=%s, error=%s", name, str(e))
+            _logger.exception("工具执行异常：name=%s, error=%s", name, str(e))
             # 工具执行异常：打 is_error 标记，便于下游或调试识别失败结果
             return ToolMessage(
                 content=f"执行失败：{e}",
@@ -190,7 +190,7 @@ class ToolExecutorNode(ToolNode):
         approval_status = state.get("approval_status", "all")
         results = []
 
-        logger.info("工具执行节点启动：approved=%d, total=%d, status=%s",
+        _logger.info("工具执行节点启动：approved=%d, total=%d, status=%s",
                      len(tool_calls), len(total_tool_calls), approval_status)
 
         # 1. 为被拒绝的工具调用补充 ToolMessage（原在 router 中通过 state.extend 修改，
@@ -208,13 +208,13 @@ class ToolExecutorNode(ToolNode):
                 async for chunk in self.streaming_tool_node(tool_calls):
                     results.append(chunk)
                     writer(f"**[{type(self).__name__}]** 工具执行完成（{chunk.name}），结果： {format_json(chunk.content)}\n")
-                logger.info("工具执行完成：count=%d, tools=%s",
+                _logger.info("工具执行完成：count=%d, tools=%s",
                             len(results),
                             [r.name for r in results if hasattr(r, 'name')])
             except Exception as e:
                 err = f"工具执行失败：{e}"
                 writer(f"**[{type(self).__name__}]** {err}\n")
-                logger.exception("工具执行异常：error=%s", str(e))
+                _logger.exception("工具执行异常：error=%s", str(e))
                 completed_ids = {r.tool_call_id for r in results if hasattr(r, "tool_call_id")}
                 for tc in tool_calls:
                     tc_id = tc.get("id")
@@ -247,7 +247,7 @@ class ToolExecutorNode(ToolNode):
                     existing.append(name)
                     seen.add(name)
             update["extra_tool_names"] = existing
-            logger.info("动态工具已写入 state: new=%s, total=%d", new_extra_names, len(existing))
+            _logger.info("动态工具已写入 state: new=%s, total=%d", new_extra_names, len(existing))
             writer(
                 f"**[{type(self).__name__}]** 搜索到 {len(new_extra_names)} 个跨组工具，"
                 f"已写入 extra_tool_names：{new_extra_names}\n"
@@ -321,7 +321,7 @@ class ApproveToolNode:
         #注意！！！中断恢复后会从这里开始执行
         writer = get_stream_writer()
         total_tool_calls = state["messages"][-1].tool_calls
-        logger.info("审批节点启动：待审批工具=%d", len(total_tool_calls))
+        _logger.info("审批节点启动：待审批工具=%d", len(total_tool_calls))
         writer(f"**[{type(self).__name__}]** 待确认工具调用共 {len(total_tool_calls)} 个，等待用户审批……\n")
 
         # 构造待审批工具清单（附带展示用参数文本）
@@ -342,17 +342,17 @@ class ApproveToolNode:
 
         if not pending:
             # 全部无需审批，直接放行
-            logger.info("所有工具无需审批，直接放行")
+            _logger.info("所有工具无需审批，直接放行")
             writer(f"**[{type(self).__name__}]** 无需审批的工具，全部放行\n")
             approved_tools = list(total_tool_calls)
         else:
             # 单次 interrupt 提交全部待审批工具
-            logger.info("等待用户审批：pending_tools=%d", len(pending))
+            _logger.info("等待用户审批：pending_tools=%d", len(pending))
             result = interrupt({
                 "type": "tool_confirm_batch",
                 "tools": pending,
             })
-            logger.info("用户审批返回：approved_indices=%s", result.get("approved_indices", []))
+            _logger.info("用户审批返回：approved_indices=%s", result.get("approved_indices", []))
             # result 预期格式：{"approved_indices": [1, 2, ...]}
             approved_set = set(result.get("approved_indices", []))
             approved_tools = []
@@ -375,7 +375,7 @@ class ApproveToolNode:
             else "all" if len(approved_tools) == len(total_tool_calls)
             else "none"
         )
-        logger.info("审批完成：approved=%d, total=%d, status=%s",
+        _logger.info("审批完成：approved=%d, total=%d, status=%s",
                      len(approved_tools), len(total_tool_calls), approval_status)
         writer(f"**[{type(self).__name__}]** 审批完成：批准 {len(approved_tools)}/{len(total_tool_calls)}\n")
         return {
@@ -470,10 +470,9 @@ class GroupSelectNode:
 
         writer = get_stream_writer()
         selected_groups = state.get("selected_groups", []) or []
-
         # 后续对话：已有分组选择，直接进入执行阶段
         if selected_groups:
-            logger.info("分组选择：已有激活分组 %s，跳过选择", selected_groups)
+            _logger.info("分组选择：已有激活分组 %s，跳过选择", selected_groups)
             writer(
                 f"**[{type(self).__name__}]** 已激活分组： {selected_groups}，"
                 f"共 {len(self.group_manager.get_tools_by_groups(selected_groups))} 个工具可用\n"
@@ -484,7 +483,7 @@ class GroupSelectNode:
 
         # 首次对话：需要选择分组
         writer(f"**[{type(self).__name__}]** 首次对话，分析用户意图……\n")
-        logger.info("分组选择：首次对话，开始分析用户意图")
+        _logger.info("分组选择：首次对话，开始分析用户意图")
 
         # 获取用户最新消息
         messages = state.get("messages", [])
@@ -499,12 +498,12 @@ class GroupSelectNode:
         if not chosen_groups:
             # 未匹配到分组，不激活任何 MCP 分组（常驻工具始终可用）
             chosen_groups = []
-            logger.info("分组选择：未匹配到分组，仅使用常用工具")
+            _logger.info("分组选择：未匹配到分组，仅使用常用工具")
 
         # 计算可用工具数：选中分组工具 + 常驻工具
         group_tools = self.group_manager.get_tools_by_groups(chosen_groups) if chosen_groups else []
         tools_count = len(group_tools) + len(self.group_manager.always_on_tools)
-        logger.info("分组选择完成：groups=%s, group_tools=%d, always_on=%d", chosen_groups, len(group_tools), len(self.group_manager.always_on_tools))
+        _logger.info("分组选择完成：groups=%s, group_tools=%d, always_on=%d", chosen_groups, len(group_tools), len(self.group_manager.always_on_tools))
         writer(
             f"\n**[{type(self).__name__}]** 已匹配分组：{chosen_groups}，"
             f"共 {tools_count} 个工具可用（含常用工具）\n"
@@ -555,7 +554,20 @@ class GroupSelectNode:
                 SystemMessage(content=system_prompt),
                 HumanMessage(content=f"用户查询：{user_query}\n\n请选择合适的分组："),
             ])
-
+            if response.usage_metadata:
+                metadata = response.usage_metadata
+                _logger.info(
+                    "LLM Token 用量：input=%d, output=%d, total=%d",
+                    metadata.get('input_tokens', 0),
+                    metadata.get('output_tokens', 0),
+                    metadata.get('total_tokens', 0),
+                )
+                writer = get_stream_writer()
+                writer(
+                    f"\n**[{type(self).__name__}]** token消耗：输入={metadata.get('input_tokens', 0)}, "
+                    f"输出={metadata.get('output_tokens', 0)}, "
+                    f"总消耗={metadata.get('total_tokens', 0)}\n\n"
+                )
             # 解析 LLM 输出为分组名称列表
             content = (response.content or "").strip()
             chosen = self._parse_group_names(content)
@@ -563,7 +575,7 @@ class GroupSelectNode:
                 return chosen
 
         except Exception as e:
-            logger.warning("LLM 分组选择失败，降级为关键词匹配：%s", e)
+            _logger.warning("LLM 分组选择失败，降级为关键词匹配：%s", e)
 
         # 降级为关键词匹配
         return self._select_groups_by_keyword(user_query)
@@ -692,7 +704,7 @@ class RetrieverNode:
         content = message.content
 
         writer(f"**[{type(self).__name__}]** 开始检索\n")
-        logger.info("RAG 检索开始：query_len=%d", len(content))
+        _logger.info("RAG 检索开始：query_len=%d", len(content))
 
         # 启用重排序时获取更多候选文档
         if self.rerank_service:
@@ -718,7 +730,7 @@ class RetrieverNode:
             writer(f"**[{type(self).__name__}]** 重排序后保留 {len(results)} 条\n")
 
         if results:
-            logger.info("RAG 检索完成：results=%d", len(results))
+            _logger.info("RAG 检索完成：results=%d", len(results))
             context_text = "\n".join(doc.page_content for doc in results)
             writer(
                 f"**[{type(self).__name__}]** 检索到 {len(results)} 条相关文档\n"
@@ -753,7 +765,7 @@ class RetrieverNode:
             return result
         else:
             writer(f"**[{type(self).__name__}]** 未检索到相关文档\n")
-            logger.info("RAG 检索完成：无结果")
+            _logger.info("RAG 检索完成：无结果")
             if self.prompt_engine:
                 try:
                     context_text = self.prompt_engine.render("rag/no_results.txt")

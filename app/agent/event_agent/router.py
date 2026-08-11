@@ -27,7 +27,7 @@ from tiktoken import get_encoding
 
 from .nodes import ApproveToolNode, ToolExecutorNode
 
-logger = logging.getLogger(__name__)
+_logger = logging.getLogger(__name__)
 
 # 主图中 LLM 子图的节点名称
 LLM_SUBGRAPH_NAME = "llm_subgraph"
@@ -115,10 +115,10 @@ def create_tool_approval_router(prompt_engine=None):
         message = messages[-1]
         if message.tool_calls:
             tool_names = [tc.get("name", "?") for tc in message.tool_calls]
-            logger.info("工具审批路由：tool_calls=%d, tools=%s → confirm", len(message.tool_calls), tool_names)
+            _logger.info("工具审批路由：tool_calls=%d, tools=%s → confirm", len(message.tool_calls), tool_names)
             return ApproveToolNode.NAME
 
-        logger.info("工具审批路由：无 tool_calls → 结束流程")
+        _logger.info("工具审批路由：无 tool_calls → 结束流程")
         return END
 
     return tool_approval_router
@@ -162,16 +162,16 @@ def create_tool_decision_router(prompt_engine=None):
 
         if approval_status in ["all", "partial"] and tool_calls:
             rejected_count = len(total_tool_calls) - len(tool_calls)
-            logger.info(
+            _logger.info(
                 "工具决策路由：approval=%s, approved=%d, rejected=%d → tool",
                 approval_status, len(tool_calls), rejected_count,
             )
             return ToolExecutorNode.NAME
         elif approval_status == "none":
-            logger.info("工具决策路由：全部拒绝 → tool（补充拒绝消息）")
+            _logger.info("工具决策路由：全部拒绝 → tool（补充拒绝消息）")
             return ToolExecutorNode.NAME
         else:
-            logger.info("工具决策路由：兜底 → END")
+            _logger.info("工具决策路由：兜底 → END")
             return END
 
     return tool_decision_router

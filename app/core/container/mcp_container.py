@@ -16,7 +16,7 @@ from langchain_mcp_adapters.client import MultiServerMCPClient
 
 from app.utils.mcp_auth import login_and_get_token
 
-logger = logging.getLogger(__name__)
+_logger = logging.getLogger(__name__)
 
 # 缓存已初始化的 tools，避免在事件循环运行时再次调用异步方法
 _mcp_tools_cache = None
@@ -68,7 +68,7 @@ async def initialize_mcp_auth(settings) -> None:
         if not server.login_url or not server.enable:
             continue
         if not server.login_username or not server.login_password:
-            logger.warning(
+            _logger.warning(
                 "MCP 服务器 '%s' 配置了 login_url 但缺少用户名或密码，跳过登录",
                 name,
             )
@@ -86,10 +86,10 @@ async def initialize_mcp_auth(settings) -> None:
         if auth_key in auth_cache:
             token = auth_cache[auth_key]
             server.headers[server.login_token_header] = token
-            logger.info("MCP 服务器 '%s' 复用已有 token（认证参数相同）", name)
+            _logger.info("MCP 服务器 '%s' 复用已有 token（认证参数相同）", name)
             continue
 
-        logger.info("正在为 MCP 服务器 '%s' 执行登录获取 token...", name)
+        _logger.info("正在为 MCP 服务器 '%s' 执行登录获取 token...", name)
         try:
             token = await login_and_get_token(
                 login_url=server.login_url,
@@ -100,9 +100,9 @@ async def initialize_mcp_auth(settings) -> None:
             )
             auth_cache[auth_key] = token
             server.headers[server.login_token_header] = token
-            logger.info("MCP 服务器 '%s' 登录成功，token 已写入 headers", name)
+            _logger.info("MCP 服务器 '%s' 登录成功，token 已写入 headers", name)
         except Exception as e:
-            logger.error("MCP 服务器 '%s' 登录失败：%s", name, e)
+            _logger.error("MCP 服务器 '%s' 登录失败：%s", name, e)
             raise
 
 

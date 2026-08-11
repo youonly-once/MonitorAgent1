@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.modules.auth.auth_models import User
 
-logger = logging.getLogger(__name__)
+_logger = logging.getLogger(__name__)
 
 
 class AuthService:
@@ -188,15 +188,15 @@ class AuthService:
         try:
             payload = jwt.decode(token, self.secret_key, algorithms=[self.algorithm])
         except Exception:
-            logger.warning("Token 解码失败：token_type=%s", expected_type)
+            _logger.warning("Token 解码失败：token_type=%s", expected_type)
             raise
         user_id: str = payload.get("sub")
         token_type = payload.get("type")
         if user_id is None:
-            logger.warning("Token 解码失败：缺少 subject")
+            _logger.warning("Token 解码失败：缺少 subject")
             raise JWTError("Token 缺少 subject")
         if expected_type is not None and token_type != expected_type:
-            logger.warning("Token 类型不匹配：expected=%s, actual=%s", expected_type, token_type)
+            _logger.warning("Token 类型不匹配：expected=%s, actual=%s", expected_type, token_type)
             raise JWTError(f"Token 类型不匹配，期望 {expected_type}")
         return user_id
 
@@ -247,7 +247,7 @@ class AuthService:
         """
         existing = await self.get_user_by_username(username)
         if existing:
-            logger.warning("创建用户失败：用户名已存在 username=%s", username)
+            _logger.warning("创建用户失败：用户名已存在 username=%s", username)
             raise ValueError(f"用户名已存在：{username}")
 
         user = User(
@@ -261,7 +261,7 @@ class AuthService:
             session.add(user)
             await session.commit()
             await session.refresh(user)
-        logger.info("用户创建：username=%s, role=%s, user_id=%s", username, role, user.id)
+        _logger.info("用户创建：username=%s, role=%s, user_id=%s", username, role, user.id)
         return user
 
     async def authenticate_user(self, username: str, password: str) -> Optional[User]:
@@ -277,15 +277,15 @@ class AuthService:
         """
         user = await self.get_user_by_username(username)
         if not user:
-            logger.warning("用户认证失败：用户名不存在 username=%s", username)
+            _logger.warning("用户认证失败：用户名不存在 username=%s", username)
             return None
         if not self.verify_password(password, user.hashed_password):
-            logger.warning("用户认证失败：密码错误 username=%s", username)
+            _logger.warning("用户认证失败：密码错误 username=%s", username)
             return None
         if not user.is_active:
-            logger.warning("用户认证失败：账号已禁用 username=%s", username)
+            _logger.warning("用户认证失败：账号已禁用 username=%s", username)
             return None
-        logger.info("用户认证成功：username=%s, role=%s, user_id=%s", username, user.role, user.id)
+        _logger.info("用户认证成功：username=%s, role=%s, user_id=%s", username, user.role, user.id)
         return user
 
     async def list_users(self) -> list[User]:
@@ -313,7 +313,7 @@ class AuthService:
             result = await session.execute(select(User).where(User.username == admin_username))
             existing = result.scalar_one_or_none()
             if existing:
-                logger.info("管理员初始化：账号已存在 username=%s", admin_username)
+                _logger.info("管理员初始化：账号已存在 username=%s", admin_username)
                 return
 
         await self.create_user(
@@ -321,4 +321,4 @@ class AuthService:
             password=admin_password,
             role="admin",
         )
-        logger.info("管理员初始化：创建成功 username=%s", admin_username)
+        _logger.info("管理员初始化：创建成功 username=%s", admin_username)

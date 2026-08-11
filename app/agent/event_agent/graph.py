@@ -45,7 +45,7 @@ from .router import (
 )
 from .state import EventState
 
-logger = logging.getLogger(__name__)
+_logger = logging.getLogger(__name__)
 
 
 def create_event_graph(
@@ -81,7 +81,7 @@ def create_event_graph(
     Returns:
         CompiledStateGraph: 编译后的可执行状态图。
     """
-    logger.info(
+    _logger.info(
         "开始构建 Event 图：tools=%d, use_rag_node=%s, models=%d, rerank=%s, group_manager=%s",
         len(tools), use_rag_node, len(llms),
         rerank_service is not None, group_manager is not None,
@@ -122,7 +122,7 @@ def create_event_graph(
     builder.add_node(LLM_SUBGRAPH_NAME, llm_subgraph)
     builder.add_node(ApproveToolNode.NAME, confirm_node)
     builder.add_node(ToolExecutorNode.NAME, executor_node)
-    logger.info("主图节点注册完成")
+    _logger.info("主图节点注册完成")
 
     tool_approve_router = create_tool_approval_router(prompt_engine)
     tool_decision_router = create_tool_decision_router(prompt_engine)
@@ -154,9 +154,9 @@ def create_event_graph(
 
     # 工具执行完成后回到 group_select（固定路径，节点自动跳过无需检索/分组的场景）
     builder.add_edge(ToolExecutorNode.NAME, GroupSelectNode.NAME)
-    logger.info("图边配置完成")
+    _logger.info("图边配置完成")
 
     builder_compile = builder.compile(checkpointer=checkpointer)
     display_graph(builder_compile, "graph.png")
-    logger.info("Event 图编译完成")
+    _logger.info("Event 图编译完成")
     return builder_compile
