@@ -182,28 +182,16 @@ class ContextCheckNode:
         compressible_count = max(0, compact_end - (last_compacted_index + 1))
         if need_compress and compressible_count <= 2:
             need_compress = False
-            writer(
-                f"**[{type(self).__name__}]** token 超阈值但可压缩消息仅 {compressible_count} 条"
-                f"（<=2），跳过压缩避免死循环\n"
-            )
+            logger.info(  f"**[{type(self).__name__}]** token 超阈值但可压缩消息仅 {compressible_count} 条"
+                f"（<=2），跳过压缩避免死循环\n")
 
         logger.info(
-            "上下文检查: total=%d, threshold=%d, need_compress=%s, "
+            "上下文检查：total=%d, threshold=%d, need_compress=%s, "
             "messages=%d, compressible=%d, keep_last=%d, last_compacted=%d",
             total, threshold, need_compress, n, compressible_count,
             keep_last, last_compacted_index,
         )
 
-        writer(
-            f"**[{type(self).__name__}]** system={system_prompt_tokens}, "
-            f"context={context_tokens}, summary={summary_tokens}, "
-            f"kept_messages[{len(kept_messages)}条, keep_start={keep_start}]={kept_messages_tokens}, "
-            f"output预留={max_out}, 总计={total}, 阈值={threshold}, "
-            f"完整消息数={n}, keep_last={keep_last}, "
-            f"last_compacted_index={last_compacted_index}, "
-            f"compressible={compressible_count}, "
-            f"need_compress={need_compress}\n"
-        )
 
         return {
             "token_count": total,
@@ -371,11 +359,7 @@ class ContextCompactNode:
 
         n = len(messages)
         if n <= keep_last:
-            writer(
-                f"**[{type(self).__name__}]** 当前消息数 {n} <= "
-                f"保留阈值 {keep_last}，无需压缩\n"
-            )
-            logger.info("上下文压缩跳过: messages=%d <= keep_last=%d", n, keep_last)
+            logger.info("上下文压缩跳过：messages=%d <= keep_last=%d", n, keep_last)
             return {}
 
         # 保留窗口边界：保留区起点索引
@@ -384,32 +368,26 @@ class ContextCompactNode:
         # 本次可压缩范围 [compact_start, keep_start)
         compact_start = old_cursor + 1
         if compact_start >= keep_start:
-            writer(
-                f"**[{type(self).__name__}]** 可压缩范围为空"
+            logger.info( f"**[{type(self).__name__}]** 可压缩范围为空"
                 f"（compact_start={compact_start} >= keep_start={keep_start}），"
-                f"无新消息滑出保留窗口，跳过压缩\n"
-            )
-            logger.info("上下文压缩跳过: 无新消息滑出保留窗口")
+                f"无新消息滑出保留窗口，跳过压缩\n")
             return {}
 
         to_compact = messages[compact_start:keep_start]
         history_text = self._format_history(to_compact)
 
         if not history_text:
-            writer(
-                f"**[{type(self).__name__}]** 待压缩内容为空，跳过压缩\n"
-            )
-            logger.info("上下文压缩跳过: 待压缩内容为空")
+            logger.info("上下文压缩跳过：待压缩内容为空")
             return {}
 
         if not old_summary:
             # 首次压缩：压缩 messages[compact_start:keep_start]
             logger.info(
-                "首次上下文压缩: range=[%d:%d], messages=%d, keep_last=%d, model=%s",
+                "首次上下文压缩：range=[%d:%d], messages=%d, keep_last=%d, model=%s",
                 compact_start, keep_start, n, keep_last, model_name,
             )
             writer(
-                f"**[{type(self).__name__}]** [首次压缩] 将 messages[{compact_start}:{keep_start}] "
+                f"**[{type(self).__name__}]** [首次上下文压缩] 将 messages[{compact_start}:{keep_start}] "
                 f"共 {len(to_compact)} 条压缩为摘要，保留最近 {keep_last} 条，"
                 f"使用模型 {model_name}\n"
             )
@@ -422,11 +400,11 @@ class ContextCompactNode:
         else:
             # 增量压缩：旧摘要 + 本次新滑出保留窗口的消息
             logger.info(
-                "增量上下文压缩: range=[%d:%d], new_messages=%d, model=%s",
+                "增量上下文压缩：range=[%d:%d], new_messages=%d, model=%s",
                 compact_start, keep_start, len(to_compact), model_name,
             )
             writer(
-                f"**[{type(self).__name__}]** [增量压缩] 将旧摘要 + messages[{compact_start}:{keep_start}] "
+                f"**[{type(self).__name__}]** [增量压缩上下文] 将旧摘要 + messages[{compact_start}:{keep_start}] "
                 f"共 {len(to_compact)} 条新消息合并生成新摘要，保留最近 {keep_last} 条，"
                 f"使用模型 {model_name}\n"
             )
@@ -479,14 +457,14 @@ class ContextCompactNode:
             final: AIMessage = message_chunk_to_message(accumulated)
             summary_text = (final.content or "").strip()
         except Exception as e:
-            logger.exception("上下文压缩失败: error=%s", str(e))
+            logger.exception("上下文压缩失败：error=%s", str(e))
             writer(
                 f"**[{type(self).__name__}]** 摘要生成失败：{e}，中止执行\n"
             )
             raise
 
         if not summary_text:
-            logger.info("上下文压缩跳过: 摘要结果为空")
+            logger.info("上下文压缩跳过：摘要结果为空")
             writer(
                 f"**[{type(self).__name__}]** 摘要结果为空，跳过本次压缩\n"
             )
@@ -496,7 +474,7 @@ class ContextCompactNode:
         new_cursor = keep_start - 1
 
         logger.info(
-            "上下文压缩完成: summary_len=%d, new_cursor=%d, remaining_messages=%d",
+            "上下文压缩完成：summary_len=%d, new_cursor=%d, remaining_messages=%d",
             len(summary_text), new_cursor, n - new_cursor - 1,
         )
 
@@ -553,7 +531,7 @@ class PromptNode:
             "agent_name": agent_name,
         })
 
-        logger.info("提示词渲染完成: key=%s, len=%d", prompt_key, len(prompt))
+        logger.info("提示词渲染完成：key=%s, len=%d", prompt_key, len(prompt))
 
         return {"system_prompt": prompt}
 
@@ -801,17 +779,15 @@ class LlmNode:
         effective_count = len([m for m in messages if not isinstance(m, SystemMessage)])
 
         logger.info(
-            "LLM 推理开始: model=%s, total_messages=%d, effective_input=%d, "
+            "LLM 推理开始：model=%s, total_messages=%d, effective_input=%d, "
             "has_summary=%s, last_compacted=%d",
             model_name or "default", all_msg_count, effective_count,
             has_summary, last_compacted_index,
         )
 
         writer(
-            f"\n**[{type(self).__name__}]** 进入 LLM 节点，完整历史数：{all_msg_count}，"
-            f"摘要：{'已注入' if has_summary else '无'}，"
-            f"last_compacted_index={last_compacted_index}，"
-            f"保留窗口消息数：{effective_count}，"
+            f"\n**[{type(self).__name__}]** 开始模型推理，历史消息数：{all_msg_count}，"
+            f"历史消息摘要：{'已注入' if has_summary else '无'}，"
             f"模型：{model_name or 'default'}\n"
         )
 
@@ -828,7 +804,7 @@ class LlmNode:
                     if reasoning:
                         writer(f"[REASONING]{reasoning}[/REASONING]")
         except Exception as e:
-            logger.exception("LLM 推理异常: model=%s, error=%s", model_name or "default", str(e))
+            logger.exception("LLM 推理异常：model=%s, error=%s", model_name or "default", str(e))
             writer(str(e))
             raise
 
@@ -837,7 +813,7 @@ class LlmNode:
         if final_message.tool_calls:
             tool_names = [tc.get("name", "?") for tc in final_message.tool_calls]
             logger.info(
-                "LLM 推理完成: model=%s, tool_calls=%d, tools=%s",
+                "LLM 推理完成：model=%s, tool_calls=%d, tools=%s",
                 model_name or "default", len(final_message.tool_calls), tool_names,
             )
             writer(
@@ -845,21 +821,20 @@ class LlmNode:
                 f"个工具调用：{tool_names}\n\n"
             )
         else:
-            logger.info("LLM 推理完成: model=%s, 无工具调用", model_name or "default")
-            writer(f"\n\n**[{type(self).__name__}]** 推理完成，未触发工具调用。\n")
+            logger.info("LLM 推理完成：model=%s，无工具调用", model_name or "default")
 
         if final_message.usage_metadata:
             metadata = final_message.usage_metadata
             logger.info(
-                "LLM Token 用量: input=%d, output=%d, total=%d",
+                "LLM Token 用量：input=%d, output=%d, total=%d",
                 metadata.get('input_tokens', 0),
                 metadata.get('output_tokens', 0),
                 metadata.get('total_tokens', 0),
             )
             writer(
-                f"[**{type(self).__name__}]** input={metadata.get('input_tokens', 0)}, "
-                f"output={metadata.get('output_tokens', 0)}, "
-                f"total={metadata.get('total_tokens', 0)}\n\n"
+                f"[**{type(self).__name__}]** token消耗：输入={metadata.get('input_tokens', 0)}, "
+                f"输出={metadata.get('output_tokens', 0)}, "
+                f"总消耗={metadata.get('total_tokens', 0)}\n\n"
             )
 
         update = {

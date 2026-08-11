@@ -99,7 +99,7 @@ class ToolGroupManager:
             self._tool_to_group[tool.name] = group_name
 
         logger.info(
-            "工具分组完成: 共 %d 个工具参与分组, %d 个常驻工具, %d 个分组: %s",
+            "工具分组完成：共 %d 个工具参与分组，%d 个常驻工具，%d 个分组：%s",
             len(self._all_tools) - len(self._always_on_tools),
             len(self._always_on_tools),
             len(self._group_map),
@@ -248,9 +248,9 @@ class ToolGroupManager:
 
         格式示例：
             你有以下工具分组可用：
-            1. weather (12个工具): 气象查询相关工具，包括天气查询、预警查询等
-            2. knowledge (3个工具): 知识库检索工具
-            3. common (7个工具): 通用工具，包括时间查询、编码转换等
+            1. weather （12个工具）：气象查询相关工具，包括天气查询、预警查询等
+            2. knowledge （3个工具）：知识库检索工具
+            3. common （7个工具）：通用工具，包括时间查询、编码转换等
 
         Returns:
             str: 格式化的分组摘要文本。
@@ -267,15 +267,15 @@ class ToolGroupManager:
             if tools and getattr(tools[0], "description", ""):
                 first_desc = tools[0].description[:80]
             lines.append(
-                f"{idx}. {group_name} ({len(tools)}个工具): "
+                f"{idx}. {group_name} （{len(tools)}个工具）："
                 f"{first_desc}..." if first_desc else
-                f"{idx}. {group_name} ({len(tools)}个工具)"
+                f"{idx}. {group_name} （{len(tools)}个工具）"
             )
             # 列出工具名称
             names_str = ", ".join(tool_names[:8])
             if len(tool_names) > 8:
                 names_str += f" 等{len(tool_names)}个"
-            lines.append(f"   包含: {names_str}")
+            lines.append(f"   包含：{names_str}")
 
         return "\n".join(lines)
 

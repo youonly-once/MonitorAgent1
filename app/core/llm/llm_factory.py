@@ -210,7 +210,7 @@ def build_chat_model(config) -> BaseChatModel:
     if builder is None:
         supported = ", ".join(sorted(PROVIDER_BUILDERS.keys()))
         raise ValueError(
-            f"未支持的 LLM provider: '{config.provider}'，当前已注册: {supported}"
+            f"未支持的 LLM provider: '{config.provider}'，当前已注册：{supported}"
         )
     return builder(config)
 
@@ -268,7 +268,7 @@ def create_base_llms_factory(settings, mcp_tools=None, extra_tools=None):
             if isinstance(llm_config, str):
                 llms[model_key] = llm_config
                 continue
-            _logger.info("创建基础模型(不绑工具): model=%s, base_url=%s",
+            _logger.info("创建基础模型（不绑工具）：model=%s, base_url=%s",
                          llm_config.model, llm_config.base_url)
             llms[model_key] = build_chat_model(llm_config)
     return llms

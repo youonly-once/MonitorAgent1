@@ -46,7 +46,7 @@ def create_llms_factory(settings, mcp_tools, extra_tools=None):
     group_enabled = getattr(settings, "TOOL_GROUP_ENABLED", False)
 
     if group_enabled:
-        _logger.info("分组路由模式: 创建基础模型（不绑工具），运行时动态 bind")
+        _logger.info("分组路由模式：创建基础模型（不绑工具），运行时动态 bind")
         return create_base_llms_factory(settings, mcp_tools, extra_tools)
 
     # 传统模式：启动时一次性绑定全部工具
@@ -56,7 +56,7 @@ def create_llms_factory(settings, mcp_tools, extra_tools=None):
             if isinstance(llm_config, str):
                 llms[model_key] = llm_config
                 continue
-            _logger.info("创建模型: model=%s, base_url=%s", llm_config.model, llm_config.base_url)
+            _logger.info("创建模型：model=%s, base_url=%s", llm_config.model, llm_config.base_url)
             llms[model_key] = create_llm_with_tools(
                 llm_config=llm_config,
                 mcp_tools=mcp_tools,

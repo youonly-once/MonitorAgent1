@@ -49,10 +49,10 @@ async def login(
     Returns:
         TokenResponse: 包含 access_token、refresh_token、token_type、expires_in。
     """
-    logger.info("用户登录请求: username=%s", body.username)
+    logger.info("用户登录请求：username=%s", body.username)
     user = await auth_service.authenticate_user(body.username, body.password)
     if not user:
-        logger.warning("登录失败: username=%s, 原因=密码错误", body.username)
+        logger.warning("登录失败：username=%s，原因=密码错误", body.username)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="用户名或密码错误",
@@ -61,7 +61,7 @@ async def login(
 
     access_token = auth_service.create_access_token(user.id)
     refresh_token = auth_service.create_refresh_token(user.id)
-    logger.info("用户登录成功: username=%s, role=%s", user.username, user.role)
+    logger.info("用户登录成功：username=%s, role=%s", user.username, user.role)
     return TokenResponse(
         access_token=access_token,
         refresh_token=refresh_token,
@@ -91,21 +91,21 @@ async def refresh_token(
     try:
         user_id = auth_service.decode_token(body.refresh_token, expected_type="refresh")
     except ExpiredSignatureError:
-        logger.warning("Token 刷新失败: refresh_token 已过期")
+        logger.warning("Token 刷新失败：refresh_token 已过期")
         raise _auth_error("REFRESH_TOKEN_EXPIRED", "刷新令牌已过期")
     except JWTError as e:
-        logger.warning("Token 刷新失败: refresh_token 无效, error=%s", str(e))
+        logger.warning("Token 刷新失败：refresh_token 无效，error=%s", str(e))
         raise _auth_error("REFRESH_TOKEN_INVALID", "刷新令牌无效")
 
     user = await auth_service.get_user_by_id(user_id)
     if user is None:
-        logger.warning("Token 刷新失败: 用户不存在 user_id=%s", user_id)
+        logger.warning("Token 刷新失败：用户不存在 user_id=%s", user_id)
         raise _auth_error("USER_NOT_FOUND", "用户不存在")
     if not user.is_active:
-        logger.warning("Token 刷新失败: 用户已禁用 user_id=%s", user_id)
+        logger.warning("Token 刷新失败：用户已禁用 user_id=%s", user_id)
         raise _auth_error("USER_DISABLED", "用户已被禁用")
 
-    logger.info("Token 刷新成功: user_id=%s", user_id)
+    logger.info("Token 刷新成功：user_id=%s", user_id)
     access_token = auth_service.create_access_token(user.id)
     new_refresh_token = auth_service.create_refresh_token(user.id)
     return TokenResponse(
@@ -145,7 +145,7 @@ async def logout(current_user: User = Depends(get_current_user)):
     Returns:
         dict: 登出成功消息。
     """
-    logger.info("用户登出: username=%s, role=%s", current_user.username, current_user.role)
+    logger.info("用户登出：username=%s, role=%s", current_user.username, current_user.role)
     return {"message": "已登出", "user_id": current_user.id}
 
 
@@ -167,7 +167,7 @@ async def create_user(
     Returns:
         UserResponse: 新创建的用户信息。
     """
-    logger.info("管理员 %s 创建用户: username=%s, role=%s", _admin.username, body.username, body.role)
+    logger.info("管理员 %s 创建用户：username=%s, role=%s", _admin.username, body.username, body.role)
     try:
         user = await auth_service.create_user(
             username=body.username,
@@ -175,7 +175,7 @@ async def create_user(
             role=body.role,
         )
     except ValueError as e:
-        logger.warning("创建用户失败: username=%s, error=%s", body.username, str(e))
+        logger.warning("创建用户失败：username=%s, error=%s", body.username, str(e))
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
@@ -200,7 +200,7 @@ async def list_users(
         list[UserResponse]: 用户列表。
     """
     users = await auth_service.list_users()
-    logger.info("管理员 %s 获取用户列表: count=%d", _admin.username, len(users))
+    logger.info("管理员 %s 获取用户列表：count=%d", _admin.username, len(users))
     return [_user_to_response(u) for u in users]
 
 

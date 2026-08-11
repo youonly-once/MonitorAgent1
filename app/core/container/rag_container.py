@@ -98,7 +98,7 @@ def create_embedding(settings: Settings):
         return SentenceTransformerEmbeddings(**kwargs)
 
     else:
-        raise ValueError(f"不支持的嵌入模型提供方: {config.provider}")
+        raise ValueError(f"不支持的嵌入模型提供方：{config.provider}")
 
 
 def _get_milvus_connection_args(settings: Settings):
@@ -113,10 +113,10 @@ def _get_milvus_connection_args(settings: Settings):
     """
     milvus_uri = getattr(settings, "MILVUS_URI", None)
     if milvus_uri:
-        _logger.info("使用 Milvus 本地文件模式: %s", milvus_uri)
+        _logger.info("使用 Milvus 本地文件模式：%s", milvus_uri)
         return {"uri": milvus_uri}
     else:
-        _logger.info("使用 Milvus 远程服务模式: %s:%d", settings.MILVUS_HOST, settings.MILVUS_PORT)
+        _logger.info("使用 Milvus 远程服务模式：%s:%d", settings.MILVUS_HOST, settings.MILVUS_PORT)
         return {"host": settings.MILVUS_HOST, "port": settings.MILVUS_PORT}
 
 

@@ -77,12 +77,12 @@ async def login_and_get_token(
 
     if data.get("ok") is False:
         msg = data.get("msg", "未知错误")
-        raise RuntimeError(f"MCP 登录失败: {msg}")
+        raise RuntimeError(f"MCP 登录失败：{msg}")
 
     token = data.get(token_header)
     if not token:
         raise RuntimeError(
-            f"登录响应中未找到 token 字段 '{token_header}'，响应: {data}"
+            f"登录响应中未找到 token 字段 '{token_header}'，响应：{data}"
         )
 
     logger.info("MCP 登录成功，获取到 token: %s...", token[:20])

@@ -220,7 +220,7 @@ def _collect_rag_tool(settings) -> list:
             vector_store = create_chroma_store(settings, embedding)
             return [create_rag_tool(vector_store, rerank_service=rerank_service)] if vector_store else []
         else:
-            print(f"[警告] 不支持的向量数据库类型: {vs_type}，跳过 RAG 工具")
+            print(f"[警告] 不支持的向量数据库类型：{vs_type}，跳过 RAG 工具")
             return []
     except Exception as e:
         print(f"[警告] RAG 工具初始化失败，跳过：{e}")
@@ -291,7 +291,7 @@ async def _stream_response(graph, user_input: str, config: dict) -> None:
                 print(content, end="", flush=True)
             # 检测到工具调用意图时输出提示（仅提示一次）
             if chunk.tool_call_chunks and not printed_tool_hint:
-                print("\n  [调用工具中...]", flush=True)
+                print("\n  [调用工具中……]", flush=True)
                 printed_tool_hint = True
         elif isinstance(chunk, ToolMessage):
             # 工具执行完成，重置标记以便后续工具调用可再次提示
@@ -320,7 +320,7 @@ async def chat_loop(graph) -> None:
 
     while True:
         try:
-            user_input = input("\n用户: ").strip()
+            user_input = input("\n用户：").strip()
         except (EOFError, KeyboardInterrupt):
             print("\n再见！")
             break
@@ -331,7 +331,7 @@ async def chat_loop(graph) -> None:
             print("再见！")
             break
 
-        print("助手: ", end="", flush=True)
+        print("助手：", end="", flush=True)
         try:
             await _stream_response(graph, user_input, config)
         except Exception as e:

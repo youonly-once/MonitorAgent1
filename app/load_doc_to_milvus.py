@@ -260,28 +260,28 @@ def load_documents(doc_paths: List[str]) -> List:
             from langchain_community.document_loaders import Docx2txtLoader
             loader = Docx2txtLoader(file_path)
         else:
-            print(f"[WARN] 不支持的文件格式: {file_path}")
+            print(f"[WARN] 不支持的文件格式：{file_path}")
             return []
 
         try:
             docs = loader.load()
-            print(f"[INFO] 加载文件: {file_path}, 文档数: {len(docs)}")
+            print(f"[INFO] 加载文件：{file_path}，文档数：{len(docs)}")
             return docs
         except Exception as e:
-            print(f"[ERROR] 加载文件失败: {file_path}, 错误: {e}")
+            print(f"[ERROR] 加载文件失败：{file_path}，错误：{e}")
             return []
 
     for path in doc_paths:
         if os.path.isfile(path):
             all_documents.extend(load_file(path))
         elif os.path.isdir(path):
-            print(f"[INFO] 遍历目录: {path}")
+            print(f"[INFO] 遍历目录：{path}")
             for root, dirs, files in os.walk(path):
                 for file in files:
                     file_path = os.path.join(root, file)
                     all_documents.extend(load_file(file_path))
         else:
-            print(f"[WARN] 路径不存在: {path}")
+            print(f"[WARN] 路径不存在：{path}")
 
     if not all_documents:
         print("[WARN] 未加载到任何文档")
@@ -294,7 +294,7 @@ def load_documents(doc_paths: List[str]) -> List:
     )
 
     split_documents = splitter.split_documents(all_documents)
-    print(f"[INFO] 文档切分完成，原始文档数: {len(all_documents)}, 切分后块数: {len(split_documents)}")
+    print(f"[INFO] 文档切分完成，原始文档数：{len(all_documents)}，切分后块数：{len(split_documents)}")
 
     for i, doc in enumerate(split_documents):
         doc.metadata["chunk_id"] = i
@@ -328,13 +328,13 @@ def create_milvus_store(settings, embedding, recreate: bool = False, collection_
 
     if milvus_uri:
         connection_args = {"uri": milvus_uri}
-        print(f"[INFO] 使用 Milvus 本地文件模式: {milvus_uri}")
+        print(f"[INFO] 使用 Milvus 本地文件模式：{milvus_uri}")
     else:
         connection_args = {
             "host": settings.MILVUS_HOST,
             "port": settings.MILVUS_PORT,
         }
-        print(f"[INFO] 使用 Milvus 远程服务模式: {settings.MILVUS_HOST}:{settings.MILVUS_PORT}")
+        print(f"[INFO] 使用 Milvus 远程服务模式：{settings.MILVUS_HOST}:{settings.MILVUS_PORT}")
 
     vector_store = Milvus(
         embedding_function=embedding,
@@ -349,9 +349,9 @@ def create_milvus_store(settings, embedding, recreate: bool = False, collection_
             # 新版 pymilvus 已移除 MilvusClient.count()，改用 get_collection_stats()
             stats = vector_store.client.get_collection_stats(collection_name=collection_name)
             count = stats.get("row_count", 0)
-            print(f"[INFO] 现有向量数量: {count}")
+            print(f"[INFO] 现有向量数量：{count}")
         except Exception as e:
-            print(f"[INFO] 集合不存在或无法查询数量: {e}")
+            print(f"[INFO] 集合不存在或无法查询数量：{e}")
 
     return vector_store
 
@@ -379,7 +379,7 @@ def add_documents_to_store(vector_store, documents: List, batch_size: int = 20):
         print("[WARN] 没有文档要添加")
         return
 
-    print(f"[INFO] 开始添加 {len(documents)} 个文档块到向量数据库...")
+    print(f"[INFO] 开始添加 {len(documents)} 个文档块到向量数据库……")
     print(f"[INFO] 分批插入，每批 {batch_size} 个文档")
 
     total_added = 0
@@ -391,23 +391,23 @@ def add_documents_to_store(vector_store, documents: List, batch_size: int = 20):
             end = min((i + 1) * batch_size, len(documents))
             batch = documents[start:end]
 
-            print(f"[INFO] 正在插入第 {i + 1}/{total_batches} 批，文档数: {len(batch)}")
+            print(f"[INFO] 正在插入第 {i + 1}/{total_batches} 批，文档数：{len(batch)}")
             ids = vector_store.add_documents(batch)
             total_added += len(ids)
 
-            print(f"[INFO] 第 {i + 1} 批插入完成，累计已添加: {total_added}/{len(documents)}")
+            print(f"[INFO] 第 {i + 1} 批插入完成，累计已添加：{total_added}/{len(documents)}")
 
         print(f"[INFO] 成功添加 {total_added} 个文档块")
 
         try:
             stats = vector_store.client.get_collection_stats(collection_name=vector_store.collection_name)
             count = stats.get("row_count", 0)
-            print(f"[INFO] 当前向量总数: {count}")
+            print(f"[INFO] 当前向量总数：{count}")
         except Exception as e:
-            print(f"[WARN] 无法查询向量总数: {e}")
+            print(f"[WARN] 无法查询向量总数：{e}")
 
     except Exception as e:
-        print(f"[ERROR] 添加文档失败（第 {i + 1} 批）: {e}")
+        print(f"[ERROR] 添加文档失败（第 {i + 1} 批）：{e}")
         raise
 
 
@@ -422,17 +422,17 @@ def test_search(vector_store, query: str = "气象预警"):
         vector_store: Milvus 向量存储实例
         query: 测试查询词，默认"气象预警"
     """
-    print(f"\n[INFO] 测试检索: {query}")
+    print(f"\n[INFO] 测试检索：{query}")
 
     try:
         results = vector_store.similarity_search(query, k=3)
-        print(f"[INFO] 检索到 {len(results)} 条结果:")
+        print(f"[INFO] 检索到 {len(results)} 条结果：")
         for i, doc in enumerate(results):
             print(f"\n[{i+1}] {doc.page_content[:200]}...")
             if doc.metadata:
-                print(f"      元数据: {doc.metadata}")
+                print(f"      元数据：{doc.metadata}")
     except Exception as e:
-        print(f"[ERROR] 检索失败: {e}")
+        print(f"[ERROR] 检索失败：{e}")
 
 
 def main():
@@ -478,26 +478,26 @@ def main():
 
     args = parser.parse_args()
 
-    print("[INFO] 加载配置...")
+    print("[INFO] 加载配置……")
     settings = load_settings()
 
     collection_names = settings.get_milvus_collection_names()
-    print(f"[INFO] 嵌入模型: {settings.embedding.provider} - {settings.embedding.model_name}")
-    print(f"[INFO] 已配置 Milvus 集合: {collection_names}")
+    print(f"[INFO] 嵌入模型：{settings.embedding.provider} - {settings.embedding.model_name}")
+    print(f"[INFO] 已配置 Milvus 集合：{collection_names}")
 
     # 确定目标集合
     target_collection = args.collection or collection_names[0]
     if target_collection not in collection_names:
-        print(f"[警告] 集合 '{target_collection}' 未在 MILVUS_COLLECTION_NAME 中配置，可用集合: {collection_names}")
-    print(f"[INFO] 目标集合: {target_collection}")
+        print(f"[警告] 集合 '{target_collection}' 未在 MILVUS_COLLECTION_NAME 中配置，可用集合：{collection_names}")
+    print(f"[INFO] 目标集合：{target_collection}")
 
-    print("[INFO] 创建嵌入模型...")
+    print("[INFO] 创建嵌入模型……")
     embedding = create_embedding(settings)
 
-    print("[INFO] 创建 Milvus 向量存储...")
+    print("[INFO] 创建 Milvus 向量存储……")
     vector_store = create_milvus_store(settings, embedding, args.recreate, target_collection)
 
-    print("[INFO] 加载文档...")
+    print("[INFO] 加载文档……")
     documents = load_documents(args.docs)
 
     if documents:
@@ -506,7 +506,7 @@ def main():
     if args.test and documents:
         test_search(vector_store, args.query)
 
-    print("[INFO] 完成!")
+    print("[INFO] 完成！")
 
 
 if __name__ == "__main__":

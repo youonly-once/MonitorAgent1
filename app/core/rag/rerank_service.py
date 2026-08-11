@@ -60,7 +60,7 @@ class DashScopeRerankService:
                 verify=False,
                 timeout=httpx.Timeout(30.0),
             )
-            _logger.info("Rerank 服务使用代理: %s", proxy)
+            _logger.info("Rerank 服务使用代理：%s", proxy)
         else:
             self._http_client = httpx.Client(
                 verify=False,
@@ -132,7 +132,7 @@ class DashScopeRerankService:
         }
 
         _logger.info(
-            "Rerank 调用: model=%s, docs=%d, top_n=%s, instruct=%s",
+            "Rerank 调用：model=%s, docs=%d, top_n=%s, instruct=%s",
             self.config.model,
             len(documents),
             effective_top_n,
@@ -147,7 +147,7 @@ class DashScopeRerankService:
         response.raise_for_status()
         result = response.json()
 
-        _logger.info("Rerank 完成: results=%d", len(result.get("results", [])))
+        _logger.info("Rerank 完成：results=%d", len(result.get("results", [])))
         return result.get("results", [])
 
     async def arerank(
@@ -202,7 +202,7 @@ class DashScopeRerankService:
             response.raise_for_status()
             result = response.json()
 
-        _logger.info("Rerank 异步完成: results=%d", len(result.get("results", [])))
+        _logger.info("Rerank 异步完成：results=%d", len(result.get("results", [])))
         return result.get("results", [])
 
     def rerank_documents(
@@ -247,14 +247,14 @@ class DashScopeRerankService:
                     reranked_docs.append(doc)
 
             _logger.info(
-                "Rerank 文档重排序完成: input=%d, output=%d",
+                "Rerank 文档重排序完成：input=%d, output=%d",
                 len(documents),
                 len(reranked_docs),
             )
             return reranked_docs
 
         except Exception as e:
-            _logger.error("Rerank 重排序失败: %s，使用原顺序", e)
+            _logger.error("Rerank 重排序失败：%s，使用原顺序", e)
             return documents[:top_n or len(documents)]
 
     async def arerank_documents(
@@ -294,14 +294,14 @@ class DashScopeRerankService:
                     reranked_docs.append(doc)
 
             _logger.info(
-                "Rerank 文档重排序完成: input=%d, output=%d",
+                "Rerank 文档重排序完成：input=%d, output=%d",
                 len(documents),
                 len(reranked_docs),
             )
             return reranked_docs
 
         except Exception as e:
-            _logger.error("Rerank 重排序失败: %s，使用原顺序", e)
+            _logger.error("Rerank 重排序失败：%s，使用原顺序", e)
             return documents[:top_n or len(documents)]
 
     def close(self):
@@ -334,5 +334,5 @@ def create_rerank_service(config: RerankConfig) -> DashScopeRerankService | None
     if not config.api_key:
         raise ValueError("Rerank 服务已启用但 api_key 未配置")
 
-    _logger.info("创建 Rerank 服务: model=%s, base_url=%s", config.model, config.base_url)
+    _logger.info("创建 Rerank 服务：model=%s, base_url=%s", config.model, config.base_url)
     return DashScopeRerankService(config)

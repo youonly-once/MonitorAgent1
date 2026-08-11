@@ -94,7 +94,7 @@ def create_rag_tool(
         # 应用重排序
         if rerank_service and len(docs) > effective_top_n:
             _logger.info(
-                "RAG 检索: 初始候选=%d, 重排序后=%d",
+                "RAG 检索：初始候选=%d，重排序后=%d",
                 len(docs),
                 effective_top_n,
             )

@@ -65,7 +65,7 @@ class ChatService:
         Returns:
             StreamingResponse: SSE 流式响应。
         """
-        logger.info("恢复对话: user_id=%s, thread_id=%s, custom_mode=%s", user_id, thread_id, custom_mode)
+        logger.info("恢复对话：user_id=%s, thread_id=%s, custom_mode=%s", user_id, thread_id, custom_mode)
         config = {
             "configurable": {
                 "thread_id": thread_id
@@ -108,12 +108,12 @@ class ChatService:
         Returns:
             StreamingResponse: SSE 流式响应。
         """
-        logger.info("开始对话: user_id=%s, thread_id=%s, custom_mode=%s, msg_len=%d",
+        logger.info("开始对话：user_id=%s, thread_id=%s, custom_mode=%s, msg_len=%d",
                      user_id, thread_id, custom_mode, len(msg))
         is_new_thread = not thread_id
         if is_new_thread:
             thread_id = str(uuid.uuid4())
-            logger.info("创建新会话: thread_id=%s", thread_id)
+            logger.info("创建新会话：thread_id=%s", thread_id)
 
         config = {"configurable": {"thread_id": thread_id}}
         input_state = {"messages": [HumanMessage(content=msg)]}
@@ -242,13 +242,13 @@ class ChatService:
                         yield f"event: thread_created\ndata: {payload}\n\n"
 
                 yield "data: [DONE]\n\n"
-                logger.info("对话完成: thread_id=%s, user_id=%s", thread_id, user_id)
+                logger.info("对话完成：thread_id=%s, user_id=%s", thread_id, user_id)
             except asyncio.CancelledError as e:
-                logger.warning("对话被用户取消: thread_id=%s, user_id=%s", thread_id, user_id)
+                logger.warning("对话被用户取消：thread_id=%s, user_id=%s", thread_id, user_id)
                 yield '\n<span style="color:red">用户取消</span>'
                 yield "data: [DONE]\n\n"
             except Exception as e:
-                logger.exception("对话异常: thread_id=%s, user_id=%s, error=%s", thread_id, user_id, str(e))
+                logger.exception("对话异常：thread_id=%s, user_id=%s, error=%s", thread_id, user_id, str(e))
                 yield '\n<span style="color:red">'+str(e)+'</span>'
                 yield "data: [DONE]\n\n"
             finally:
@@ -289,7 +289,7 @@ class ChatService:
             )
         except Exception:
             # 创建失败不应影响主流程，但记录日志便于排查
-            logger.exception("创建 thread 记录失败: thread_id=%s, user_id=%s", thread_id, user_id)
+            logger.exception("创建 thread 记录失败：thread_id=%s, user_id=%s", thread_id, user_id)
             return None
 
     async def get_thread_messages(self, thread_id: str):

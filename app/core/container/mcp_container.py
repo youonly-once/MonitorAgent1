@@ -102,7 +102,7 @@ async def initialize_mcp_auth(settings) -> None:
             server.headers[server.login_token_header] = token
             logger.info("MCP 服务器 '%s' 登录成功，token 已写入 headers", name)
         except Exception as e:
-            logger.error("MCP 服务器 '%s' 登录失败: %s", name, e)
+            logger.error("MCP 服务器 '%s' 登录失败：%s", name, e)
             raise
 
 

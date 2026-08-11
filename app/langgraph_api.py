@@ -36,7 +36,6 @@ settings = load_settings()
 # ── 3. 异步初始化 MCP 工具 ─────────────────────────────────
 from app.core.container.mcp_container import create_mcp_client, initialize_mcp_auth
 from app.agent.tools.common import get_common_tools
-from app.agent.tools.weather import get_temperature, get_humidity
 
 
 async def _init_mcp_tools():
@@ -58,7 +57,7 @@ async def _init_mcp_tools():
 _mcp_tools = asyncio.run(_init_mcp_tools())
 
 # 本地工具（与 main.py lifespan 中的逻辑一致）
-_local_tools = [get_temperature, get_humidity, *get_common_tools()]
+_local_tools = [ *get_common_tools()]
 
 # 容器中 mcp_tools 实际包含 MCP + 本地工具（main.py lifespan 通过 set_mcp_tools 缓存）
 # LLM 绑定工具时使用此列表作为 mcp_tools 参数
@@ -97,7 +96,7 @@ elif _vs_type == "chroma":
     _vector_store = create_chroma_store(settings, _embedding)
     _rag_tools = [create_rag_tool(_vector_store, rerank_service=_rerank_service)] if _vector_store else []
 else:
-    raise ValueError(f"不支持的向量数据库类型: {_vs_type}")
+    raise ValueError(f"不支持的向量数据库类型：{_vs_type}")
 
 _retriever = create_retriever(settings, _vector_store) if _vector_store else None
 

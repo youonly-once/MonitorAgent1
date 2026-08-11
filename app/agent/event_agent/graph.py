@@ -82,7 +82,7 @@ def create_event_graph(
         CompiledStateGraph: 编译后的可执行状态图。
     """
     logger.info(
-        "开始构建 Event 图: tools=%d, use_rag_node=%s, models=%d, rerank=%s, group_manager=%s",
+        "开始构建 Event 图：tools=%d, use_rag_node=%s, models=%d, rerank=%s, group_manager=%s",
         len(tools), use_rag_node, len(llms),
         rerank_service is not None, group_manager is not None,
     )

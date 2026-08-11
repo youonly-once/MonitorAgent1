@@ -133,7 +133,7 @@ async def lifespan(app: FastAPI):
     Yields:
         None: 控制权交还给 FastAPI，开始接收请求。
     """
-    _logger.info("应用启动中...")
+    _logger.info("应用启动中……")
 
     # 注意：模块字符串必须与 main.py 顶部的 import 路径保持一致（app.modules.xxx，带 app. 前缀）。
     # 项目统一使用长前缀 import（from app.xxx），sys.path 只保留项目根目录，
@@ -188,7 +188,7 @@ async def lifespan(app: FastAPI):
 
     _logger.info("应用启动完成")
     yield
-    _logger.info("应用关闭中...")
+    _logger.info("应用关闭中……")
 
 
 def create_app() -> FastAPI:
@@ -198,7 +198,7 @@ def create_app() -> FastAPI:
     Returns:
         FastAPI: 配置完毕的 FastAPI 应用实例。
     """
-    _logger.info("创建 FastAPI 应用实例...")
+    _logger.info("创建 FastAPI 应用实例……")
     app = FastAPI(
         title="Monitor Agent",
         version="1.0.0",

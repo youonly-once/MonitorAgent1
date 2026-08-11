@@ -57,7 +57,7 @@ def create_search_tools_tool(group_manager: "ToolGroupManager") -> StructuredToo
         formatted = []
         for r in results:
             formatted.append(
-                f"- {r['name']} (分组: {r['group']}): {r['description'][:80]}"
+                f"- {r['name']}（分组：{r['group']}）：{r['description'][:80]}"
             )
         header = f"搜索到 {len(results)} 个与 '{keyword}' 相关的工具：\n"
         return header + "\n".join(formatted)
