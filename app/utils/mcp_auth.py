@@ -42,6 +42,7 @@ async def login_and_get_token(
     password: str,
     aes_key: str,
     token_header: str,
+    verify: bool = True,
 ) -> str:
     """
     调用登录接口并返回 token。
@@ -54,6 +55,8 @@ async def login_and_get_token(
         password: 登录密码（明文）。
         aes_key: AES 加密密钥。
         token_header: token 在返回结果中的字段名（如 "sx-jwt"）。
+        verify: 是否校验 SSL 证书，默认 True。
+            当登录接口使用自签名证书时，可设为 False 跳过校验。
 
     Returns:
         str: 登录成功返回的 JWT token。
@@ -70,7 +73,7 @@ async def login_and_get_token(
 
     _logger.info("正在调用登录接口获取 token: %s", login_url)
 
-    async with httpx.AsyncClient(timeout=30.0) as client:
+    async with httpx.AsyncClient(timeout=30.0, verify=verify) as client:
         response = await client.post(login_url, json=payload)
         response.raise_for_status()
         data = response.json()

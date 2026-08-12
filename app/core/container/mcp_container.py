@@ -11,6 +11,7 @@ MCP 容器模块。
 
 import logging
 
+import httpx
 from dependency_injector import containers, providers
 from langchain_mcp_adapters.client import MultiServerMCPClient
 
@@ -22,6 +23,34 @@ _logger = logging.getLogger(__name__)
 _mcp_tools_cache = None
 
 
+def _make_httpx_client_factory(verify: bool):
+    """
+    构造 httpx.AsyncClient 工厂，用于 MCP 连接的 SSL 证书控制。
+
+    当 verify=False 时，跳过 SSL 证书校验，适用于使用自签名证书的
+    内网 MCP 服务。
+
+    Args:
+        verify: 是否校验 SSL 证书。
+
+    Returns:
+        Callable: 符合 McpHttpClientFactory 协议的工厂函数。
+    """
+    def factory(
+        headers: dict[str, str] | None = None,
+        timeout: httpx.Timeout | None = None,
+        auth: httpx.Auth | None = None,
+    ) -> httpx.AsyncClient:
+        return httpx.AsyncClient(
+            headers=headers,
+            timeout=timeout,
+            auth=auth,
+            verify=verify,
+        )
+
+    return factory
+
+
 def create_mcp_client(settings):
     """
     根据配置创建 MultiServerMCPClient 实例。
@@ -30,20 +59,30 @@ def create_mcp_client(settings):
     自动构建 MultiServerMCPClient 所需的参数字典，
     不再硬编码服务器名称。
 
+    当服务器配置 verify_ssl=False 时，注入自定义 httpx_client_factory
+    以跳过 SSL 证书校验（适用于自签名证书的内网服务）。
+
     Args:
         settings: 应用配置对象，需包含 mcp_servers 字典。
 
     Returns:
         MultiServerMCPClient: 已配置好的 MCP 多服务客户端。
     """
-    servers = {
-        name: {
+    servers = {}
+    for name, server in settings.mcp_servers.items():
+        if not server.enable:
+            continue
+        entry: dict = {
             "url": server.url,
             "transport": server.transport,
             "headers": dict(server.headers),
         }
-        for name, server in settings.mcp_servers.items() if server.enable
-    }
+        if not server.verify_ssl:
+            entry["httpx_client_factory"] = _make_httpx_client_factory(verify=False)
+            _logger.info(
+                "MCP 服务器 '%s' 已关闭 SSL 证书校验（verify_ssl=False）", name
+            )
+        servers[name] = entry
     return MultiServerMCPClient(servers)
 
 
@@ -81,6 +120,7 @@ async def initialize_mcp_auth(settings) -> None:
             server.login_password,
             server.login_aes_key,
             server.login_token_header,
+            server.verify_ssl,
         )
 
         if auth_key in auth_cache:
@@ -97,6 +137,7 @@ async def initialize_mcp_auth(settings) -> None:
                 password=server.login_password,
                 aes_key=server.login_aes_key,
                 token_header=server.login_token_header,
+                verify=server.verify_ssl,
             )
             auth_cache[auth_key] = token
             server.headers[server.login_token_header] = token

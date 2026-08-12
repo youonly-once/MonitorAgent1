@@ -30,6 +30,9 @@ class MCPServerConfig(BaseModel):
         login_password: 登录密码明文（login_url 配置后必填，将使用 AES 加密后传输）。
         login_token_header: token 在响应和请求头中的名称，默认为 "sx-jwt"。
         login_aes_key: AES ECB 加密密钥，默认为 "Xis8sOSo389sjS90"。
+        verify_ssl: 是否校验 SSL 证书，默认 True。
+            当 MCP 服务器使用自签名证书时，可设为 False 以跳过证书校验。
+            仅应在受信任的内网环境中关闭，生产公网服务务必保持开启。
     """
     url: str
     transport: str = "streamable_http"
@@ -41,6 +44,7 @@ class MCPServerConfig(BaseModel):
     enable: bool  = False
     login_token_header: str = "sx-jwt"
     login_aes_key: str = "Xis8sOSo389sjS90"
+    verify_ssl: bool = True
 
 
 class LLMConfig(BaseModel):
@@ -190,7 +194,7 @@ class Settings(BaseSettings):
     API_HOST: str = "127.0.0.1"
     API_PORT: int = 8000
     LOG_LEVEL: str = "INFO"
-    LOG_FILE_PATH: str = "./logs/app.log"
+    LOG_FILE_PATH: str = "app/logs/app.log"
     # 向量数据库类型（milvus / chroma）
     VECTOR_STORE_TYPE: str = "milvus"
     # Retriever 检索参数

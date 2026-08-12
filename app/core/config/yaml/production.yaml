@@ -49,21 +49,51 @@ rerank:
   proxy: http://172.20.1.4:808
 
 # MCP 服务
-# 注意：容器内 127.0.0.1 指向容器自身，无法访问宿主机服务
-# host.docker.internal 在 Docker Desktop / Linux 20.10+ 上指向宿主机
-# 若 MCP 服务部署在其他主机，请改为对应 IP
+# group 字段用于工具分组路由：同一 group 下的工具在分组选择时一起加载
+# 未配置 group 时，默认使用服务器标识名称（即下方的 weather）作为分组名
+# verify_ssl: 服务器使用自签名证书时设为 false 跳过 SSL 校验（仅限受信任内网）
 mcp_servers:
-  weather:
-    url: http://host.docker.internal:8095/mcp/weather
+  weather-warning-server:
+    url: https://10.1.2.109:8096/mcp/weather-warning
     transport: streamable_http
     headers: {}
-    login_url: http://host.docker.internal:8095/login/enter
-    # ⚠️ 部署前替换为真实凭据
-    login_username: shuxinsheng
+    group: 气象预警与交通管控  # 工具分组名称，可自定义，如 "iot_device"、"alarm" 等
+    login_url: https://10.1.2.109:8096/login/enter
+    login_username: mcp_test
     login_password: "123qweASD,."
-    enable: false
+    enable: true
     login_token_header: sx-jwt
     login_aes_key: Xis8sOSo389sjS90
+    verify_ssl: false  # 服务器使用自签名证书，跳过 SSL 校验
+  road-server:
+    url: https://10.1.2.109:8096/mcp/road
+    transport: streamable_http
+    headers: {}
+    group: 路段与行政区  # 工具分组名称，可自定义，如 "iot_device"、"alarm" 等
+    login_url: https://10.1.2.109:8096/login/enter
+    login_username: mcp_test
+    login_password: "123qweASD,."
+    enable: true
+    login_token_header: sx-jwt
+    login_aes_key: Xis8sOSo389sjS90
+    verify_ssl: false  # 服务器使用自签名证书，跳过 SSL 校验
+  system-server:
+    url: https://10.1.2.109:8096/mcp/system
+    transport: streamable_http
+    headers: {}
+    group: 账户与组织架构  # 工具分组名称，可自定义，如 "iot_device"、"alarm" 等
+    login_url: https://10.1.2.109:8096/login/enter
+    login_username: mcp_test
+    login_password: "123qweASD,."
+    enable: true
+    login_token_header: sx-jwt
+    login_aes_key: Xis8sOSo389sjS90
+    verify_ssl: false  # 服务器使用自签名证书，跳过 SSL 校验
+
+# 工具分组路由开关
+# True: 启用分组路由，LLM 根据用户意图选择工具分组，减少 token 消耗
+# False: 传统模式，所有工具一次性 bind 到 LLM
+TOOL_GROUP_ENABLED: true
 
 # LangGraph checkpoint 持久化（sqlite 文件模式）
 CHECKPOINTER_TYPE: sqlite
@@ -85,6 +115,7 @@ RETRIEVER_SCORE_THRESHOLD: 0.9
 
 # 日志级别（生产环境用 INFO，减少日志量）
 LOG_LEVEL: INFO
+LOG_FILE_PATH: ./logs/app.log
 
 # 提示词模板目录（相对 app/ 工作目录）
 PROMPT_TEMPLATE_DIR: app/agent/prompts

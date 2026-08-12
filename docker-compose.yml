@@ -38,6 +38,7 @@ services:
       - /home/lw_cm/server/iot-agent/nginx/nginx.conf:/etc/nginx/conf.d/default.conf
       # 启动脚本（单文件挂载，宿主机文件必须为 LF 换行）
       - /home/lw_cm/server/iot-agent/entrypoint/entrypoint.sh:/entrypoint.sh
+      - /home/lw_cm/server/iot-agent/logs:/home/logs
 
 
     # 让容器内可通过 host.docker.internal 访问宿主机服务
