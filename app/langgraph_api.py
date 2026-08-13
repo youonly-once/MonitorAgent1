@@ -116,11 +116,11 @@ _llms = create_llms_factory(settings, _tools_for_llm, extra_tools=_rag_tools)
 from app.agent.event_agent.graph import create_event_graph
 
 graph = create_event_graph(
-    tools=_all_tools,
     checkpointer=None,
     prompt_engine=_prompt_engine,
     llms=_llms,
     retriever=_retriever,
+    all_tools=_all_tools,
     settings=settings,
     rerank_service=_rerank_service,
 )

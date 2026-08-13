@@ -6,7 +6,7 @@ llms:
   # Kimi 模型（代码能力强，OpenAI 兼容）
   qwen3.7-max-2026-05-20:
     provider: openai
-    model: qwen3.7-max-2026-06-08
+    model: qwen3.7-plus
     api_key: sk-98220bde55ee41b091cbe5ee20db520c
     base_url: https://llm-s5hs5unsdba8f9i3.cn-beijing.maas.aliyuncs.com/compatible-mode/v1
     streaming: true
@@ -67,7 +67,7 @@ mcp_servers:
     headers: {}
     group: 气象预警与交通管控  # 工具分组名称，可自定义，如 "iot_device"、"alarm" 等
     login_url: http://192.168.100.83:8095/login/enter
-    login_username: shuxinsheng
+    login_username: mcp_sxs
     login_password: "123qweASD,."
     enable: true
     login_token_header: sx-jwt
@@ -78,7 +78,7 @@ mcp_servers:
     headers: {}
     group: 路段与行政区  # 工具分组名称，可自定义，如 "iot_device"、"alarm" 等
     login_url: http://192.168.100.83:8095/login/enter
-    login_username: shuxinsheng
+    login_username: mcp_sxs
     login_password: "123qweASD,."
     enable: true
     login_token_header: sx-jwt
@@ -89,7 +89,7 @@ mcp_servers:
     headers: {}
     group: 账户与组织架构  # 工具分组名称，可自定义，如 "iot_device"、"alarm" 等
     login_url: http://192.168.100.83:8095/login/enter
-    login_username: shuxinsheng
+    login_username: mcp_sxs
     login_password: "123qweASD,."
     enable: true
     login_token_header: sx-jwt

@@ -190,7 +190,7 @@ async def lifespan(app: FastAPI):
     yield
     _logger.info("应用关闭中……")
 
-
+###TODO 识别意图时，第二次发送消息可能不是全貌 意图识别会失效导致没有带工具（例如用户第一次问：帮我更新气象预警信息，AI：确定吗？ 用户：确定（此时意图识别就失败，就不会带工具调用模型了））
 def create_app() -> FastAPI:
     """
     工厂函数，创建并配置 FastAPI 应用实例。

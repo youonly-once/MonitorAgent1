@@ -49,11 +49,11 @@ _logger = logging.getLogger(__name__)
 
 
 def create_event_graph(
-    tools,
     checkpointer,
     prompt_engine,
     llms,
     retriever,
+    all_tools=None,
     settings=None,
     use_rag_node=False,
     rerank_service=None,
@@ -66,12 +66,13 @@ def create_event_graph(
     各节点内部根据依赖是否存在决定是否跳过，无需在图构建时做条件分支。
 
     Args:
-        tools: 所有工具对象列表（MCP + RAG），供 ToolExecutorNode 执行调用。
         checkpointer: 状态检查点存储器，用于持久化对话状态。
         prompt_engine: 提示词模板引擎实例，用于加载和渲染提示词模板。
         llms: 多模型实例字典，键为模型标识，值为模型实例。
             分组路由模式下为基础模型（不绑工具），传统模式下为已绑定工具的模型。
         retriever: RAG 检索器实例。use_rag_node=False 时传 None，节点自动跳过。
+        all_tools: 工具对象列表（MCP + RAG + 通用），供 ToolExecutorNode 执行调用。
+            分组路由模式（group_manager 不为 None）下可省略，直接从 group_manager.all_tools 获取。
         settings: 全局配置对象，用于上下文压缩阈值解析（可选）。
         use_rag_node: 是否使用 RAG 节点模式（默认 False，使用工具模式）。
         rerank_service: 重排序服务实例（可选），用于 RetrieverNode 的重排序。
@@ -81,9 +82,17 @@ def create_event_graph(
     Returns:
         CompiledStateGraph: 编译后的可执行状态图。
     """
+    # 统一工具来源：有 group_manager 时以它为准，否则用 all_tools
+    if group_manager is not None:
+        executor_tools = group_manager.all_tools
+    else:
+        if all_tools is None:
+            raise ValueError("all_tools 不能为空（非分组路由模式下必须传入工具列表）")
+        executor_tools = all_tools
+
     _logger.info(
         "开始构建 Event 图：tools=%d, use_rag_node=%s, models=%d, rerank=%s, group_manager=%s",
-        len(tools), use_rag_node, len(llms),
+        len(executor_tools), use_rag_node, len(llms),
         rerank_service is not None, group_manager is not None,
     )
 
@@ -106,8 +115,8 @@ def create_event_graph(
     )
     builder.add_node(RetrieverNode.NAME, retrieval_node)
 
-    confirm_node = ApproveToolNode(prompt_engine, tools=tools)
-    executor_node = ToolExecutorNode(tools)
+    confirm_node = ApproveToolNode(prompt_engine, tools=executor_tools)
+    executor_node = ToolExecutorNode(executor_tools)
 
     # LLM 子图：封装 context_check -> compact(循环) -> prompt -> llm
     # group_manager 可能为 None，LlmNode 内部自动回退到传统模式

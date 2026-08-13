@@ -139,6 +139,19 @@ class ToolExecutorNode(ToolNode):
             f"**[{type(self).__name__}]** ({idx}/{total_count}) "
             f"正在执行工具（{name}），参数：{format_json(args) if args else '无参'}\n")
 
+        # 防御性检查：工具不存在时返回明确错误，避免 None.ainvoke 导致崩溃
+        if tool is None:
+            err_msg = f"工具 '{name}' 不存在于执行节点的工具列表中，无法执行。"
+            _logger.error("工具不存在：name=%s, available_tools=%s", name, list(self.tools.keys()))
+            writer(f"**[{type(self).__name__}]** {err_msg}\n")
+            return ToolMessage(
+                content=f"执行失败：{err_msg}",
+                tool_call_id=tool_call.get("id", "unknown"),
+                name=name or "unknown",
+                args=args,
+                additional_kwargs={"is_error": True},
+            )
+
         try:
             # 异步调用具体的工具
             observation = await tool.ainvoke(args)

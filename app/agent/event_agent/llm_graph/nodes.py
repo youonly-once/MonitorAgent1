@@ -24,7 +24,6 @@ from langchain_core.messages import (
 from langchain_core.tools import BaseTool
 from langgraph.config import get_stream_writer
 
-from app.agent.tools.search_tools import create_search_tools_tool
 from app.core.config.settings import LLMConfig
 
 _logger = logging.getLogger(__name__)
@@ -572,22 +571,18 @@ class LlmNode:
         self.llms = llms or {}
         self.settings = settings
         self.group_manager = group_manager
-        # 分组路由模式下创建跨组搜索工具（始终随工具列表一起 bind）
-        self._search_tool = (
-            create_search_tools_tool(group_manager) if group_manager else None
-        )
 
     def _get_tools_for_current_phase(self, state) -> list[BaseTool]:
         """
         根据当前选中分组获取应 bind 的工具列表。
 
-        - 有选中分组：返回选中分组的完整工具 + 常驻工具 + search_tool
-        - 无选中分组：仅返回常驻工具 + search_tool
+        - 有选中分组：返回选中分组工具 + 常驻工具（含 search_available_tools）
+        - 无选中分组：仅返回常驻工具
         - 搜索到的工具：从 state["extra_tool_names"] 读取（由 ToolExecutorNode
           在执行 search_available_tools 后解析写入），动态加入 bind 列表，
           使 LLM 能直接调用跨组搜索到的工具。
 
-        常驻工具（RAG、通用）始终绑定，不参与分组路由。
+        常驻工具（RAG、通用、跨组搜索工具）始终绑定，不参与分组路由。
 
         Args:
             state: 当前图状态。
@@ -598,7 +593,7 @@ class LlmNode:
         selected_groups = state.get("selected_groups", []) or []
         extra_tool_names = state.get("extra_tool_names", []) or []
 
-        # 常驻工具始终包含
+        # 常驻工具始终包含（RAG + 通用 + 跨组搜索工具）
         tools = list(self.group_manager.always_on_tools)
 
         # 选中分组的完整工具
@@ -615,9 +610,6 @@ class LlmNode:
                 tools.append(tool)
                 existing_names.add(tool.name)
 
-        # 跨组搜索工具
-        if self._search_tool:
-            tools.append(self._search_tool)
         return tools
 
     def _get_llm(self, model_name, state=None):

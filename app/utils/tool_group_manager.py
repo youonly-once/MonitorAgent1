@@ -15,7 +15,7 @@
 import logging
 from typing import Any
 
-from langchain_core.tools import BaseTool
+from langchain_core.tools import BaseTool, StructuredTool
 
 _logger = logging.getLogger(__name__)
 
@@ -78,6 +78,13 @@ class ToolGroupManager:
             self._always_on_tools.extend(common_tools)
 
         self._build_group_map()
+
+        # 创建跨组搜索工具：
+        # - 加入 _all_tools，使 get_tool_by_name 等全量查询能找到它
+        # - 加入 _always_on_tools，作为常驻工具始终绑定给 LLM
+        self._search_tool = self._create_search_tool()
+        self._all_tools.append(self._search_tool)
+        self._always_on_tools.append(self._search_tool)
 
     def _build_group_map(self) -> None:
         """
@@ -242,6 +249,73 @@ class ToolGroupManager:
                     break
         return results
 
+    @property
+    def search_tool(self) -> StructuredTool:
+        """获取跨组搜索工具实例（分组路由模式下始终作为常驻工具存在）。"""
+        return self._search_tool
+
+    def _create_search_tool(self) -> StructuredTool:
+        """
+        创建跨组工具搜索工具（闭包绑定当前 manager 实例）。
+
+        工具功能：根据关键词在所有分组的工具中搜索匹配的工具，
+        返回工具名称、简短描述和所属分组。LLM 可据此发现跨组工具。
+
+        Returns:
+            StructuredTool: 可被 LLM 绑定调用的搜索工具。
+        """
+        manager = self  # 闭包捕获当前实例
+
+        async def _search_available_tools(keyword: str, limit: int = 10) -> str:
+            """
+            搜索当前分组之外的可用工具。
+
+            当你判断当前分组的工具无法满足用户需求时，使用此工具搜索其他分组的工具。
+            搜索结果会返回工具名称、描述和所属分组。如果你发现更合适的工具，
+            请告诉用户需要切换到对应分组，或在回复中说明哪些工具更适合处理此问题。
+
+            Args:
+                keyword: 搜索关键词，用于匹配工具名称和描述。
+                limit: 返回结果数量上限，默认 10。
+
+            Returns:
+                str: 匹配的工具列表文本。
+            """
+            results = manager.search_tools_by_keyword(keyword, limit=limit)
+
+            if not results:
+                return f"未找到与 '{keyword}' 相关的工具。"
+
+            formatted = []
+            for r in results:
+                formatted.append(
+                    f"- {r['name']}（分组：{r['group']}）：{r['description'][:80]}"
+                )
+            header = f"搜索到 {len(results)} 个与 '{keyword}' 相关的工具：\n"
+            return header + "\n".join(formatted)
+
+        def _search_available_tools_sync(keyword: str, limit: int = 10) -> str:
+            """同步版本（仅供兼容，不应在异步上下文中调用）。"""
+            import asyncio
+            loop = asyncio.get_event_loop()
+            if loop.is_running():
+                raise RuntimeError(
+                    "不能在异步事件循环中调用同步版本，"
+                    "请使用 ainvoke() 或确保使用异步执行路径"
+                )
+            return loop.run_until_complete(_search_available_tools(keyword, limit))
+
+        return StructuredTool.from_function(
+            func=_search_available_tools_sync,
+            coroutine=_search_available_tools,
+            name="search_available_tools",
+            description=(
+                "搜索当前分组之外的可用工具。当你判断当前分组的工具无法满足用户需求时，"
+                "使用此工具按关键词搜索其他分组的工具，返回工具名称、描述和所属分组。"
+                "发现更合适的工具后，你可以直接调用它们（系统会自动激活对应分组）。"
+            ),
+        )
+
     def generate_group_summary(self) -> str:
         """
         生成分组摘要文本，用于注入 system prompt 供 LLM 选择分组。
@@ -308,8 +382,13 @@ class ToolGroupManager:
         """
         更新工具列表并重新构建分组映射（用于工具列表变更场景）。
 
+        注意：search_tool 由 manager 内部创建，始终保留在 all_tools 和 always_on_tools 中，
+        不受外部工具列表更新的影响。
+
         Args:
-            all_tools: 新的全量工具列表。
+            all_tools: 新的全量工具列表（不含 search_tool）。
         """
         self._all_tools = list(all_tools)
         self._build_group_map()
+        # 重新加入内部创建的 search_tool（始终存在于全量工具和常驻工具中）
+        self._all_tools.append(self._search_tool)

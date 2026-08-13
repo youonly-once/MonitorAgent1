@@ -189,9 +189,11 @@ class AppContainer(containers.DeclarativeContainer):
     )
 
     # Agent 基础设施层：只组装 LangGraph 图，不涉及业务逻辑
+    # group_manager 不为 None 时从 group_manager.all_tools 取工具，
+    # 为 None 时使用 all_tools 兜底。
     agent_container = providers.Container(
         AgentContainer,
-        mcp_tools=all_tools,
+        all_tools=all_tools,
         checkpointer=db_container.checkpointer,
         retriever=rag_container.retriever,
         prompt_engine=llm_container.prompt_engine,

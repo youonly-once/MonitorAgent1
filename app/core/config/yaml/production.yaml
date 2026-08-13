@@ -7,7 +7,7 @@ llms:
   default_llm: qwen3.7-max-2026-05-20
   qwen3.7-max-2026-05-20:
     provider: openai
-    model: qwen3.7-max-2026-06-08
+    model: qwen3.7-plus
     # ⚠️ 部署前替换为真实密钥，建议改为环境变量注入
     api_key: sk-98220bde55ee41b091cbe5ee20db520c
     base_url: https://llm-s5hs5unsdba8f9i3.cn-beijing.maas.aliyuncs.com/compatible-mode/v1
