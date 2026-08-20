@@ -4,7 +4,45 @@
 
 # 多模型配置
 llms:
-  default_llm: qwen3.7-max-2026-05-20
+  default_llm: deepseek-v4-pro
+  deepseek-v4-pro:
+    provider: openai
+    model: deepseek-v4-pro
+    api_key: ark-5cb093c8-db5b-4b9a-9436-a57289282330-e3b22
+    base_url: https://ark.cn-beijing.volces.com/api/plan/v3
+    streaming: true
+    temperature: 0.7
+    max_tokens: 4096
+    max_context_tokens: 262144
+    compact_threshold_ratio: 0.85
+    keep_last_messages: 4
+    #    reasoning: {#只用于OpenAI标准模型
+    #      "effort": None,  # Default None; can be "low", "medium", or "high"
+    #      "summary": "auto",  # Can be "auto", "concise", or "detailed"
+    #    }
+    stream_options: { "include_usage": true }
+    extra_body: {
+      "enable_thinking": true
+    }
+  ark-code-latest:
+    provider: openai
+    model: ark-code-latest
+    api_key: ark-5cb093c8-db5b-4b9a-9436-a57289282330-e3b22
+    base_url: https://ark.cn-beijing.volces.com/api/plan/v3
+    streaming: true
+    temperature: 0.7
+    max_tokens: 4096
+    max_context_tokens: 262144
+    compact_threshold_ratio: 0.85
+    keep_last_messages: 4
+    #    reasoning: {#只用于OpenAI标准模型
+    #      "effort": None,  # Default None; can be "low", "medium", or "high"
+    #      "summary": "auto",  # Can be "auto", "concise", or "detailed"
+    #    }
+    stream_options: { "include_usage": true }
+    extra_body: {
+      "enable_thinking": true
+    }
   qwen3.7-max-2026-05-20:
     provider: openai
     model: qwen3.7-plus
