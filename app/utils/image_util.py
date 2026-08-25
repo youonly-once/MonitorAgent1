@@ -25,5 +25,5 @@ def display_graph(graph:CompiledStateGraph,name:str):
     except ImportError:
         # 生产容器等无 IPython 环境：静默跳过，不影响业务
         return
-    display(Image(graph.get_graph().draw_mermaid_png(output_file_path=name)))
+    #display(Image(graph.get_graph().draw_mermaid_png(output_file_path=name)))
     #os.startfile("graph.png")

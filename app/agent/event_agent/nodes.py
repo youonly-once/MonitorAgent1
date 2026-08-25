@@ -108,7 +108,7 @@ class ToolExecutorNode(ToolNode):
             tools: 工具对象列表，每个工具需支持 ainvoke 方法且具有 name 属性。
         """
         super().__init__(tools)
-        self.tools = {t.name: t for t in tools}
+        self.tools = self.tools_by_name
 
     async def streaming_tool_node(self,tool_calls: list):
         """自定义支持流式产出工具结果的节点"""
@@ -139,10 +139,22 @@ class ToolExecutorNode(ToolNode):
             f"**[{type(self).__name__}]** ({idx}/{total_count}) "
             f"正在执行工具（{name}），参数：{format_json(args) if args else '无参'}\n")
 
-        # 防御性检查：工具不存在时返回明确错误，避免 None.ainvoke 导致崩溃
+        # 防御性检查：工具不存在或无效时返回明确错误，避免 None.ainvoke 导致崩溃
         if tool is None:
             err_msg = f"工具 '{name}' 不存在于执行节点的工具列表中，无法执行。"
             _logger.error("工具不存在：name=%s, available_tools=%s", name, list(self.tools.keys()))
+            writer(f"**[{type(self).__name__}]** {err_msg}\n")
+            return ToolMessage(
+                content=f"执行失败：{err_msg}",
+                tool_call_id=tool_call.get("id", "unknown"),
+                name=name or "unknown",
+                args=args,
+                additional_kwargs={"is_error": True},
+            )
+
+        if not hasattr(tool, "ainvoke") or not callable(tool.ainvoke):
+            err_msg = f"工具 '{name}' 不支持异步调用（缺少 ainvoke 方法），无法执行。"
+            _logger.error("工具无 ainvoke：name=%s, type=%s", name, type(tool).__name__)
             writer(f"**[{type(self).__name__}]** {err_msg}\n")
             return ToolMessage(
                 content=f"执行失败：{err_msg}",
@@ -467,8 +479,8 @@ class GroupSelectNode:
 
         策略：
         1. 未启用分组路由（group_manager 为 None）：直接跳过，返回空
-        2. 首次对话（selected_groups 为空）：分析用户意图选择分组
-        3. 后续对话：保留当前分组，标记为非选择阶段
+        2. 始终对用户最新消息进行意图识别，将新识别的分组与已有分组合并去重
+        3. 已有分组不会丢失，每次消息都会累积新匹配的分组
 
         Args:
             state: 当前图状态。
@@ -482,21 +494,10 @@ class GroupSelectNode:
             return {}
 
         writer = get_stream_writer()
-        selected_groups = state.get("selected_groups", []) or []
-        # 后续对话：已有分组选择，直接进入执行阶段
-        if selected_groups:
-            _logger.info("分组选择：已有激活分组 %s，跳过选择", selected_groups)
-            writer(
-                f"**[{type(self).__name__}]** 已激活分组： {selected_groups}，"
-                f"共 {len(self.group_manager.get_tools_by_groups(selected_groups))} 个工具可用\n"
-            )
-            return {
-                "group_selection_phase": False,
-            }
+        existing_groups = state.get("selected_groups", []) or []
 
-        # 首次对话：需要选择分组
-        writer(f"**[{type(self).__name__}]** 首次对话，分析用户意图……\n")
-        _logger.info("分组选择：首次对话，开始分析用户意图")
+        writer(f"**[{type(self).__name__}]** 分析用户意图……\n")
+        _logger.info("分组选择：分析用户意图，已有分组=%s", existing_groups or "无")
 
         # 获取用户最新消息
         messages = state.get("messages", [])
@@ -506,24 +507,44 @@ class GroupSelectNode:
             user_query = getattr(last_msg, "content", "") or ""
 
         # 选择分组（从 state 解析模型，与 LlmNode 一致）
-        chosen_groups = await self._select_groups(user_query, state)
+        new_groups = await self._select_groups(user_query, state)
 
-        if not chosen_groups:
-            # 未匹配到分组，不激活任何 MCP 分组（常驻工具始终可用）
-            chosen_groups = []
-            _logger.info("分组选择：未匹配到分组，仅使用常用工具")
+        if not new_groups:
+            new_groups = []
+            _logger.info("分组选择：当前消息未匹配到新分组")
+
+        # 合并去重：已有分组 + 新识别分组
+        seen = set(existing_groups)
+        merged_groups = list(existing_groups)
+        for g in new_groups:
+            if g not in seen:
+                merged_groups.append(g)
+                seen.add(g)
+
+        if not merged_groups:
+            _logger.info("分组选择：无任何分组，仅使用常用工具")
+        else:
+            _logger.info("分组选择：已有=%s, 新增=%s, 合并=%s", existing_groups, new_groups, merged_groups)
 
         # 计算可用工具数：选中分组工具 + 常驻工具
-        group_tools = self.group_manager.get_tools_by_groups(chosen_groups) if chosen_groups else []
+        group_tools = self.group_manager.get_tools_by_groups(merged_groups) if merged_groups else []
         tools_count = len(group_tools) + len(self.group_manager.always_on_tools)
-        _logger.info("分组选择完成：groups=%s, group_tools=%d, always_on=%d", chosen_groups, len(group_tools), len(self.group_manager.always_on_tools))
-        writer(
-            f"\n**[{type(self).__name__}]** 已匹配分组：{chosen_groups}，"
-            f"共 {tools_count} 个工具可用（含常用工具）\n"
-        )
+        _logger.info("分组选择完成：groups=%s, group_tools=%d, always_on=%d", merged_groups, len(group_tools), len(self.group_manager.always_on_tools))
+
+        if new_groups and existing_groups:
+            writer(
+                f"\n**[{type(self).__name__}]** 已有分组：{existing_groups}，"
+                f"新增分组：{new_groups}，合并后：{merged_groups}，"
+                f"共 {tools_count} 个工具可用（含常用工具）\n"
+            )
+        else:
+            writer(
+                f"\n**[{type(self).__name__}]** 已匹配分组：{merged_groups}，"
+                f"共 {tools_count} 个工具可用（含常用工具）\n"
+            )
 
         return {
-            "selected_groups": chosen_groups,
+            "selected_groups": merged_groups,
             "group_selection_phase": False,
         }
 

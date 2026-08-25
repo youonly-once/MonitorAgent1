@@ -86,6 +86,7 @@ async def chat_stream(
             raise HTTPException(status_code=403, detail="无权访问该会话或会话不存在")
 
     effective_custom_mode = _resolve_custom_mode(req.custom_mode, current_user)
+    effective_custom_mode = True
     _logger.info("用户 %s 发起对话：thread_id=%s, custom_mode=%s (requested=%s)",
                 current_user.username, req.thread_id, effective_custom_mode, req.custom_mode)
 

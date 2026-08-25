@@ -2,10 +2,10 @@
 # 多模型配置
 # provider 可选：openai（默认，OpenAI 兼容） / dashscope / ollama / anthropic / google
 llms:
-  default_llm: deepseek-v4-pro
-  deepseek-v4-pro:
+  default_llm: ark-code-latest
+  ark-code-latest:
     provider: openai
-    model: deepseek-v4-pro
+    model: ark-code-latest
     api_key: ark-5cb093c8-db5b-4b9a-9436-a57289282330-e3b22
     base_url: https://ark.cn-beijing.volces.com/api/plan/v3
     streaming: true
