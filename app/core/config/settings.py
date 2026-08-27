@@ -78,6 +78,15 @@ class LLMConfig(BaseModel):
         stream_options: 流式选项，如 {"include_usage": True}。
         extra_body: 额外请求体参数，传递给底层 API。
         model_kwargs: 模型额外参数字典，与 reasoning/stream_options/extra_body 合并。
+        max_completion_tokens: 最大完成 token 数（OpenAI Reasoning/Thinking 模型专用）。
+            与 max_tokens 不同，该参数限制的是最终输出 token 数，不包含思考过程 token。
+            仅部分模型（如 o-series、火山豆包思考模型、通义千问思考模式）支持。
+        thinking: 是否启用思考模式（Reasoning/Thinking）。
+            支持两种格式：
+            - 布尔值：true / false，标准 OpenAI thinking 开关
+            - 对象：如 {"type": "enabled"}，火山引擎等平台的专有格式
+            设为启用时模型会先生成思考过程再输出答案，思考内容不包含在最终回答中。
+            与 reasoning 字段的区别：thinking 是思考模式开关，reasoning 是 OpenAI 标准结构化参数对象。
         proxy: HTTP 代理地址（如 http://172.16.10.5:7890），用于访问外网 LLM 服务。
             留空或 None 时不走代理；本地服务（如 Ollama）无需配置。
     """
@@ -95,6 +104,8 @@ class LLMConfig(BaseModel):
     stream_options: dict | None = None
     extra_body: dict | None = None
     model_kwargs: dict = {}
+    max_completion_tokens: int | None = None
+    thinking: dict | bool | None = None
     proxy: str | None = None
 
 

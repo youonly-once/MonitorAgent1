@@ -90,6 +90,12 @@ def _build_openai(config) -> BaseChatModel:
     """
     from langchain_openai import ChatOpenAI
 
+    extra_body = dict(config.extra_body or {})
+    if config.max_completion_tokens is not None:
+        extra_body["max_completion_tokens"] = config.max_completion_tokens
+    if config.thinking is not None:
+        extra_body["thinking"] = config.thinking
+
     kwargs = {
         "model": config.model,
         "api_key": config.api_key,
@@ -99,7 +105,7 @@ def _build_openai(config) -> BaseChatModel:
         "max_tokens": config.max_tokens,
         "reasoning": config.reasoning,
         "stream_options": config.stream_options,
-        "extra_body": config.extra_body,
+        "extra_body": extra_body,
         "model_kwargs": config.model_kwargs,
     }
     # 从 LLMConfig.proxy 读取代理，配置时构造 httpx Client 注入 ChatOpenAI

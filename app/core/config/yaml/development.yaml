@@ -22,6 +22,8 @@ llms:
     extra_body: {
       "enable_thinking": true
     }
+    max_completion_tokens: 262144
+    thinking: {"type":auto} #火山引擎参数
   # Kimi 模型（代码能力强，OpenAI 兼容）
   qwen3.7-max-2026-05-20:
     provider: openai
@@ -32,6 +34,7 @@ llms:
     temperature: 0.7
     max_tokens: 4096
     max_context_tokens: 262144
+    max_completion_tokens: 262144
     compact_threshold_ratio: 0.85
     keep_last_messages: 4
 #    reasoning: {#只用于OpenAI标准模型
