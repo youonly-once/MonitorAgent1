@@ -132,6 +132,118 @@ class ChatService:
         return await self.astream_output(stream, thread_id, user_id, msg, is_new_thread)
 
 
+    async def chat_ainvoke(self, user_id: str, msg: str, thread_id: str = None, model_name: str | None = None):
+        """
+        以非流式方式执行对话（基于 ainvoke）。
+
+        与 chat_astream 功能相同，但一次性返回完整结果，不做流式推送。
+        适用于不需要实时输出的场景（如 API 调用、后台任务等）。
+
+        同样采用惰性会话创建策略（ChatGPT 式）：
+        - thread_id 为空时由本方法生成 UUID；
+        - 执行结束后（未中断），若该 thread_id 在 auth DB 中尚无记录，
+          则按首条用户消息前若干字符创建 thread 记录。
+
+        Args:
+            user_id: 用户唯一标识。
+            msg: 用户输入的原始文本消息。
+            thread_id: 可选的会话 ID。前端切换历史会话时传入；
+                新建会话场景下传 None，由本方法生成。
+            model_name: 可选的模型名称，指定使用哪个 LLM 模型。
+
+        Returns:
+            dict: 包含以下字段的响应字典：
+                - content: AI 的完整回复内容（字符串）。
+                - thread_id: 会话 ID（新建或传入的值）。
+                - interrupted: 是否被中断（bool）。
+                - interrupt_data: 中断数据（仅 interrupted=True 时存在）。
+                - custom_messages: custom 模式下的中间状态消息列表（仅 custom 模式时存在）。
+        """
+        _logger.info("开始非流式对话：user_id=%s, thread_id=%s, msg_len=%d",
+                     user_id, thread_id, len(msg))
+        is_new_thread = not thread_id
+        if is_new_thread:
+            thread_id = str(uuid.uuid4())
+            _logger.info("创建新会话：thread_id=%s", thread_id)
+
+        config = {"configurable": {"thread_id": thread_id}}
+        input_state = {"messages": [HumanMessage(content=msg)], "selected_groups": []}
+        if model_name:
+            input_state["model_name"] = model_name
+
+        # 使用 ainvoke 一次性获取最终结果
+        result_state = await self.graph.ainvoke(input_state, config=config)
+
+        # 从最终 state 中提取 AI 回复内容
+        content = self._extract_ai_content(result_state)
+
+        # 检查是否有中断
+        state = await self.graph.aget_state(config)
+        interrupted = state and hasattr(state, 'interrupts') and state.interrupts
+
+        response = {
+            "content": content,
+            "thread_id": thread_id,
+            "interrupted": bool(interrupted),
+        }
+
+        if interrupted:
+            interrupt_data = state.interrupts[-1].value
+            response["interrupt_data"] = interrupt_data
+            _logger.info("对话被中断：thread_id=%s, interrupt_data=%s", thread_id, interrupt_data)
+        else:
+            _logger.info("非流式对话完成：thread_id=%s, user_id=%s", thread_id, user_id)
+
+        # 正常结束：若是新会话，创建 thread 记录
+        if is_new_thread and not interrupted and self.thread_service and user_id:
+            thread = await self._try_create_thread(user_id, thread_id, msg)
+            if thread:
+                response["thread"] = {
+                    "id": thread.id,
+                    "title": thread.title,
+                    "created_at": thread.created_at.isoformat() if thread.created_at else None,
+                    "updated_at": thread.updated_at.isoformat() if thread.updated_at else None,
+                }
+
+        return response
+
+    @staticmethod
+    def _extract_ai_content(result_state: dict) -> str:
+        """
+        从 LangGraph ainvoke 返回的 state 中提取最后一条 AI 消息的内容。
+
+        Args:
+            result_state: graph.ainvoke 返回的状态字典。
+
+        Returns:
+            str: AI 回复的完整文本内容。若未找到则返回空字符串。
+        """
+        from langchain_core.messages import AIMessage, ToolMessage
+
+        messages = result_state.get("messages", []) if isinstance(result_state, dict) else []
+
+        # 反向遍历找到最后一条有实际内容的 AIMessage
+        for msg in reversed(messages):
+            if isinstance(msg, AIMessage):
+                c = getattr(msg, "content", "") or ""
+                if isinstance(c, str) and c.strip():
+                    return c.strip()
+                elif isinstance(c, list):
+                    # 处理多模态内容列表
+                    text = "".join(
+                        item.get("text", "") if isinstance(item, dict) else str(item)
+                        for item in c
+                    ).strip()
+                    if text:
+                        return text
+            elif isinstance(msg, ToolMessage):
+                continue
+            else:
+                # 遇到非 AI 消息且尚未找到 AI 回复，继续向前找
+                continue
+
+        return ""
+
     async def astream_output(
         self,
         stream,

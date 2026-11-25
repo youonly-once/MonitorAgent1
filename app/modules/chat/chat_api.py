@@ -51,6 +51,52 @@ def _resolve_custom_mode(requested: bool, user: User) -> bool:
     return requested
 
 
+@router.post("/chat_ainvoke")
+@inject
+async def chat_ainvoke(
+    req: ChatRequest,
+    current_user: User = Depends(get_current_user),
+    chat_service: ChatService = Depends(
+        Provide[AppContainer.chat_container.chat_service]
+    ),
+    thread_service: ThreadService = Depends(
+        Provide[AppContainer.thread_container.thread_service]
+    ),
+):
+    """
+    非流式对话接口。
+
+    与 /chat-stream 功能相同，但一次性返回完整结果，不做 SSE 流式推送。
+    适用于不需要实时输出的场景（如 API 调用、后台任务等）。
+
+    支持 ChatGPT 式惰性会话创建：thread_id 留空时由后端生成新会话，
+    并在返回结果中携带 thread 信息。
+
+    Args:
+        req: ChatRequest 请求体。
+        current_user: 当前登录用户（权限校验用）。
+        chat_service: ChatService 实例。
+        thread_service: ThreadService 实例（用于 thread_id 属主校验）。
+
+    Returns:
+        dict: 对话结果，包含 content（AI 回复）、thread_id、interrupted 等字段。
+    """
+    if req.thread_id:
+        thread = await thread_service.get_thread(req.thread_id, current_user.id)
+        if not thread:
+            raise HTTPException(status_code=403, detail="无权访问该会话或会话不存在")
+
+    _logger.info("用户 %s 发起非流式对话：thread_id=%s, msg_len=%d",
+                current_user.username, req.thread_id, len(req.msg))
+
+    return await chat_service.chat_ainvoke(
+        current_user.id,
+        req.msg,
+        req.thread_id,
+        req.model_name,
+    )
+
+
 @router.post("/chat-stream")
 @inject
 async def chat_stream(
