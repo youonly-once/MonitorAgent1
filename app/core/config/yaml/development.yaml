@@ -6,7 +6,7 @@ llms:
   ark-code-latest:
     provider: openai
     model: ark-code-latest
-    api_key: ark-5cb093c8-db5b-4b9a-9436-a57289282330-e3b22
+    api_key: ****************************************
     base_url: https://ark.cn-beijing.volces.com/api/plan/v3
     streaming: true
     temperature: 0.7
@@ -23,12 +23,12 @@ llms:
       "enable_thinking": true
     }
     max_completion_tokens: 262144
-    thinking: {"type":auto} #火山引擎参数
+   # thinking: {"type":"adaptive"} #火山引擎参数
   # Kimi 模型（代码能力强，OpenAI 兼容）
   qwen3.7-max-2026-05-20:
     provider: openai
-    model: qwen3.7-plus
-    api_key: sk-98220bde55ee41b091cbe5ee20db520c
+    model: deepseek-v4-pro-0813
+    api_key: ****************************************
     base_url: https://llm-s5hs5unsdba8f9i3.cn-beijing.maas.aliyuncs.com/compatible-mode/v1
     streaming: true
     temperature: 0.7
@@ -64,16 +64,16 @@ llms:
 #  base_url: http://2ec0f577.r15.cpolar.top
 embedding:
   provider: dashscope
-  model_name: qwen3.7-text-embedding
-  api_key: sk-98220bde55ee41b091cbe5ee20db520c
+  model_name: qwen3.7-text-embedding-flash
+  api_key: ****************************************
 
 # 重排序模型（DashScope，可选）
 # 启用后，RAG 检索会采用 "向量检索 + 重排序" 两阶段流程，提升检索精度
 rerank:
   enable: true  # 设为 true 启用重排序
   provider: dashscope
-  model: qwen3-rerank
-  api_key: sk-98220bde55ee41b091cbe5ee20db520c
+  model: qwen3.7-text-rerank
+  api_key: ****************************************
   base_url: https://llm-s5hs5unsdba8f9i3.cn-beijing.maas.aliyuncs.com/compatible-api/v1
   top_n: 5
   # instruct: "Retrieve semantically similar text."  # 可选：自定义排序策略
@@ -90,10 +90,10 @@ mcp_servers:
     group: 气象预警与交通管控  # 工具分组名称，可自定义，如 "iot_device"、"alarm" 等
     login_url: http://192.168.100.83:8095/login/enter
     login_username: mcp_sxs
-    login_password: "123qweASD,."
+    login_password: "****************************************"
     enable: true
     login_token_header: sx-jwt
-    login_aes_key: Xis8sOSo389sjS90
+    login_aes_key: ****************************************
   road-server:
     url: http://192.168.100.83:8095/mcp/road
     transport: streamable_http
@@ -101,10 +101,10 @@ mcp_servers:
     group: 路段与行政区  # 工具分组名称，可自定义，如 "iot_device"、"alarm" 等
     login_url: http://192.168.100.83:8095/login/enter
     login_username: mcp_sxs
-    login_password: "123qweASD,."
+    login_password: "****************************************"
     enable: true
     login_token_header: sx-jwt
-    login_aes_key: Xis8sOSo389sjS90
+    login_aes_key: ****************************************
   system-server:
     url: http://192.168.100.83:8095/mcp/system
     transport: streamable_http
@@ -112,10 +112,10 @@ mcp_servers:
     group: 账户与组织架构  # 工具分组名称，可自定义，如 "iot_device"、"alarm" 等
     login_url: http://192.168.100.83:8095/login/enter
     login_username: mcp_sxs
-    login_password: "123qweASD,."
+    login_password: "****************************************"
     enable: true
     login_token_header: sx-jwt
-    login_aes_key: Xis8sOSo389sjS90
+    login_aes_key: ****************************************
 
 # 工具分组路由开关
 # True: 启用分组路由，LLM 根据用户意图选择工具分组，减少 token 消耗
@@ -146,7 +146,7 @@ RETRIEVER_SCORE_THRESHOLD: 0.9
 MILVUS_URI: app/data/rag.db
 MILVUS_HOST: localhost
 MILVUS_PORT: 19530
-MILVUS_COLLECTION_NAME: iot_agent_docs
+MILVUS_COLLECTION_NAME: iot_agent_docs,fenbi
 
 # Chroma
 CHROMA_PERSIST_DIRECTORY: app/data/chroma

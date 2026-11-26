@@ -8,7 +8,7 @@ llms:
   deepseek-v4-pro:
     provider: openai
     model: deepseek-v4-pro
-    api_key: ark-5cb093c8-db5b-4b9a-9436-a57289282330-e3b22
+    api_key: ****************************************
     base_url: https://ark.cn-beijing.volces.com/api/plan/v3
     streaming: true
     temperature: 0.7
@@ -27,7 +27,7 @@ llms:
   ark-code-latest:
     provider: openai
     model: ark-code-latest
-    api_key: ark-5cb093c8-db5b-4b9a-9436-a57289282330-e3b22
+    api_key: ****************************************
     base_url: https://ark.cn-beijing.volces.com/api/plan/v3
     streaming: true
     temperature: 0.7
@@ -47,7 +47,7 @@ llms:
     provider: openai
     model: qwen3.7-plus
     # ⚠️ 部署前替换为真实密钥，建议改为环境变量注入
-    api_key: sk-98220bde55ee41b091cbe5ee20db520c
+    api_key: ****************************************
     base_url: https://llm-s5hs5unsdba8f9i3.cn-beijing.maas.aliyuncs.com/compatible-mode/v1
     streaming: true
     temperature: 0.7
@@ -68,7 +68,7 @@ embedding:
   provider: dashscope
   model_name: qwen3.7-text-embedding
   # ⚠️ 部署前替换为真实密钥
-  api_key: sk-98220bde55ee41b091cbe5ee20db520c
+  api_key: ****************************************
   # HTTP 代理（仅访问外网 Embedding 服务时配置；本地服务如 Ollama 无需配置）
   proxy: http://172.20.1.4:808
 
@@ -79,7 +79,7 @@ rerank:
   provider: dashscope
   model: qwen3-rerank
   # ⚠️ 部署前替换为真实密钥
-  api_key: sk-98220bde55ee41b091cbe5ee20db520c
+  api_key: ****************************************
   base_url: https://llm-s5hs5unsdba8f9i3.cn-beijing.maas.aliyuncs.com/compatible-api/v1
   top_n: 5
   # instruct: "Retrieve semantically similar text."  # 可选：自定义排序策略
@@ -98,10 +98,10 @@ mcp_servers:
     group: 气象预警与交通管控  # 工具分组名称，可自定义，如 "iot_device"、"alarm" 等
     login_url: https://10.1.2.109:8096/login/enter
     login_username: mcp_test
-    login_password: "123qweASD,."
+    login_password: "****************************************"
     enable: true
     login_token_header: sx-jwt
-    login_aes_key: Xis8sOSo389sjS90
+    login_aes_key: ****************************************
     verify_ssl: false  # 服务器使用自签名证书，跳过 SSL 校验
   road-server:
     url: https://10.1.2.109:8096/mcp/road
@@ -110,10 +110,10 @@ mcp_servers:
     group: 路段与行政区  # 工具分组名称，可自定义，如 "iot_device"、"alarm" 等
     login_url: https://10.1.2.109:8096/login/enter
     login_username: mcp_test
-    login_password: "123qweASD,."
+    login_password: "****************************************"
     enable: true
     login_token_header: sx-jwt
-    login_aes_key: Xis8sOSo389sjS90
+    login_aes_key: ****************************************
     verify_ssl: false  # 服务器使用自签名证书，跳过 SSL 校验
   system-server:
     url: https://10.1.2.109:8096/mcp/system
@@ -122,10 +122,10 @@ mcp_servers:
     group: 账户与组织架构  # 工具分组名称，可自定义，如 "iot_device"、"alarm" 等
     login_url: https://10.1.2.109:8096/login/enter
     login_username: mcp_test
-    login_password: "123qweASD,."
+    login_password: "****************************************"
     enable: true
     login_token_header: sx-jwt
-    login_aes_key: Xis8sOSo389sjS90
+    login_aes_key: ****************************************
     verify_ssl: false  # 服务器使用自签名证书，跳过 SSL 校验
 
 # 工具分组路由开关
