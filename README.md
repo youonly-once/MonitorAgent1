@@ -26,7 +26,7 @@
 </p>
 
 <p align="center">
-  <img src="chat.jpg" width="640" alt="对话界面" />
+  <img src="chat.jpg" width="100%" alt="对话界面" />
   <br />
   <sub>对话界面：会话侧栏、模型切换、流式输出与工具审批</sub>
 </p>
