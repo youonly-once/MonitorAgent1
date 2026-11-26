@@ -640,6 +640,9 @@ class LlmNode:
         # 传统模式：llms 中已经是绑好工具的模型，直接返回
         if self.group_manager is None:
             return base_llm
+        # 不使用工具
+        if not state.get("use_tool", True):
+            return {}
 
         # 分组路由模式：动态 bind_tools
         if state is not None:

@@ -132,7 +132,10 @@ class ChatService:
         return await self.astream_output(stream, thread_id, user_id, msg, is_new_thread)
 
 
-    async def chat_ainvoke(self, user_id: str, msg: str, thread_id: str = None, model_name: str | None = None):
+    async def chat_ainvoke(self, user_id: str, msg: str
+                           , thread_id: str = None
+                           , model_name: str | None = None
+                           , use_tool: bool | None = True):
         """
         以非流式方式执行对话（基于 ainvoke）。
 
@@ -167,7 +170,7 @@ class ChatService:
             _logger.info("创建新会话：thread_id=%s", thread_id)
 
         config = {"configurable": {"thread_id": thread_id}}
-        input_state = {"messages": [HumanMessage(content=msg)], "selected_groups": []}
+        input_state = {"messages": [HumanMessage(content=msg)], "selected_groups": [],"use_tool":use_tool}
         if model_name:
             input_state["model_name"] = model_name
 

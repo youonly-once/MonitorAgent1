@@ -50,6 +50,8 @@ class LLMSubState(TypedDict):
     last_compacted_index: int
     # 工具分组路由（与主图共享）
     selected_groups: list
+    # 是否使用工具
+    use_tool: bool
     group_selection_phase: bool
     # 跨组搜索动态激活的工具名（与主图共享）
     extra_tool_names: list

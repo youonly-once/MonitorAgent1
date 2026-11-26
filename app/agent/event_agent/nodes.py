@@ -492,6 +492,8 @@ class GroupSelectNode:
         # 未启用分组路由：直接跳过
         if self.group_manager is None:
             return {}
+        if not state.get("use_tool", True):
+            return {}
 
         writer = get_stream_writer()
         existing_groups = state.get("selected_groups", []) or []

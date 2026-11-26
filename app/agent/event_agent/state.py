@@ -66,6 +66,9 @@ class EventState(TypedDict):
     last_compacted_index: int
     # 工具分组路由
     selected_groups: list  # 已激活的分组名称列表
+    # 是否使用工具
+    use_tool: bool
+    group_selection_phase: bool
     group_selection_phase: bool  # 是否处于分组选择阶段
     # 跨组搜索动态激活的工具名（由 ToolExecutorNode 写入，LlmNode 读取绑定）
     extra_tool_names: list
