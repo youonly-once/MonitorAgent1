@@ -20,10 +20,17 @@
 <table>
   <tr>
     <td align="center" valign="middle" width="34%"><img src="login.png" width="280" alt="登录界面" /></td>
-    <td align="center" valign="middle" width="66%"><img src="chat.png" width="560" alt="对话界面" /></td>
   </tr>
   <tr>
     <td align="center"><sub>登录：JWT 认证，首次启动自动创建管理员</sub></td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td align="center" valign="middle" width="66%"><img src="chat.jpg" width="560" alt="对话界面" /></td>
+  </tr>
+  <tr>
     <td align="center"><sub>对话：会话侧栏、模型切换、流式输出与工具审批</sub></td>
   </tr>
 </table>
