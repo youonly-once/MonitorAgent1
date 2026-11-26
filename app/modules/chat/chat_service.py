@@ -135,7 +135,8 @@ class ChatService:
     async def chat_ainvoke(self, user_id: str, msg: str
                            , thread_id: str = None
                            , model_name: str | None = None
-                           , use_tool: bool | None = True):
+                           , use_tool: bool | None = True
+                           , custom_mode: bool = False):
         """
         以非流式方式执行对话（基于 ainvoke）。
 
@@ -174,8 +175,9 @@ class ChatService:
         if model_name:
             input_state["model_name"] = model_name
 
+        stream_mode = ["messages", "custom"] if custom_mode else ["messages"]
         # 使用 ainvoke 一次性获取最终结果
-        result_state = await self.graph.ainvoke(input_state, config=config)
+        result_state = await self.graph.ainvoke(input_state, config=config,stream_mode = stream_mode)
 
         # 从最终 state 中提取 AI 回复内容
         content = self._extract_ai_content(result_state)
