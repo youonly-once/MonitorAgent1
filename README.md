@@ -17,23 +17,19 @@
 
 ## 界面预览
 
-<table>
-  <tr>
-    <td align="center" valign="middle" width="34%"><img src="login.png" width="280" alt="登录界面" /></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>登录：JWT 认证，首次启动自动创建管理员</sub></td>
-  </tr>
-</table>
+## 界面预览
 
-<table>
-  <tr>
-    <td align="center" valign="middle" width="66%"><img src="chat.jpg" width="560" alt="对话界面" /></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>对话：会话侧栏、模型切换、流式输出与工具审批</sub></td>
-  </tr>
-</table>
+<p align="center">
+  <img src="login.png" width="320" alt="登录界面" />
+  <br />
+  <sub>登录界面：JWT 认证，首次启动自动创建管理员</sub>
+</p>
+
+<p align="center">
+  <img src="chat.jpg" width="640" alt="对话界面" />
+  <br />
+  <sub>对话界面：会话侧栏、模型切换、流式输出与工具审批</sub>
+</p>
 
 ## 技术栈
 
@@ -196,7 +192,11 @@ docker compose down
 
 在线对话使用的主图（`app/agent/event_agent/graph.py`）：
 
-![Agent 主图](graph.png)
+<p align="center">
+  <img src="graph.png" width="262" alt="Agent 主图" />
+  <br />
+  <sub>主图：分组选择 → 检索 → LLM 子图 → 审批 → 工具执行</sub>
+</p>
 
 - `group_select`：根据用户意图选择工具分组，关闭分组路由时自动跳过
 - `retrieval_node`：RAG 预检索，未启用检索节点模式时自动跳过
@@ -207,7 +207,11 @@ docker compose down
 
 LLM 子图（`app/agent/event_agent/llm_graph/graph.py`）：
 
-![LLM 子图](llm_graph.png)
+<p align="center">
+  <img src="llm_graph.png" width="269" alt="LLM 子图" />
+  <br />
+  <sub>LLM 子图：提示词渲染 → 上下文检查 → 压缩循环 / 模型调用</sub>
+</p>
 
 - `prompt`：在图入口渲染一次系统提示词，后续节点直接读取
 - `context_check`：按模型的 `max_context_tokens` 与阈值比例判断是否需要压缩
