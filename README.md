@@ -15,6 +15,19 @@
 - **用户认证**：JWT 登录 / 刷新，管理员与普通用户角色区分
 - **Docker 一键部署**：单容器内 nginx 托管前端静态资源并反向代理后端
 
+## 界面预览
+
+<table>
+  <tr>
+    <td align="center" valign="middle" width="34%"><img src="login.png" width="280" alt="登录界面" /></td>
+    <td align="center" valign="middle" width="66%"><img src="chat.png" width="560" alt="对话界面" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>登录：JWT 认证，首次启动自动创建管理员</sub></td>
+    <td align="center"><sub>对话：会话侧栏、模型切换、流式输出与工具审批</sub></td>
+  </tr>
+</table>
+
 ## 技术栈
 
 | 层次 | 技术 |
@@ -174,18 +187,25 @@ docker compose down
 
 ## Agent 执行流程
 
-```text
-START
-  └─> group_select      按用户意图选择工具分组（关闭分组路由时跳过）
-        └─> retrieval    RAG 预检索（未启用检索节点时跳过）
-              └─> llm_subgraph
-                    ├─ context_check ─> compact（超阈值时循环压缩历史）
-                    └─ llm       动态选择模型并生成回复
-                          ├─ 无 tool_calls ─> END
-                          └─ 有 tool_calls ─> confirm（等待用户审批）
-                                ├─ 批准 ─> tool ─> 回到 group_select
-                                └─ 拒绝 ─> END
-```
+在线对话使用的主图（`app/agent/event_agent/graph.py`）：
+
+![Agent 主图](graph.png)
+
+- `group_select`：根据用户意图选择工具分组，关闭分组路由时自动跳过
+- `retrieval_node`：RAG 预检索，未启用检索节点模式时自动跳过
+- `llm_subgraph`：调用模型生成回复，内部封装上下文压缩逻辑
+- `approve_tool`：存在工具调用时中断，等待前端审批
+- `tool`：执行被批准的工具，完成后回到 `group_select` 继续下一轮
+- 无工具调用或审批未通过时直接结束
+
+LLM 子图（`app/agent/event_agent/llm_graph/graph.py`）：
+
+![LLM 子图](llm_graph.png)
+
+- `prompt`：在图入口渲染一次系统提示词，后续节点直接读取
+- `context_check`：按模型的 `max_context_tokens` 与阈值比例判断是否需要压缩
+- `compact_node`：对历史消息做摘要压缩，压缩后重新检查，必要时循环
+- `llm`：根据 `state["model_name"]` 动态选择模型并生成输出
 
 ## API 概览
 
